@@ -14,6 +14,8 @@ pub enum Kind {
     Act(&'static [&'static str]),
     /// Action risquée : il faut dire « confirme ».
     Risky(&'static [&'static str]),
+    /// Le même effet qu'un bouton de l'écran : l'action dépend de la situation.
+    Press(&'static str),
     Ask(Info),
     Wake,
     Confirm,
@@ -32,12 +34,12 @@ const fn c(id: &'static str, reply: &'static str, phrases: &'static [&'static st
     Command { id, reply, phrases, kind }
 }
 
-use Kind::{Act, Ask, Risky};
+use Kind::{Act, Ask, Press, Risky};
 
 pub const COMMANDS: &[Command] = &[
     c("wake", "Oui ?", &["Nova"], Kind::Wake),
-    c("confirm", "", &["confirme", "je confirme", "oui confirme"], Kind::Confirm),
-    c("cancel", "C'est annulé.", &["annule", "laisse tomber", "non annule"], Kind::Cancel),
+    c("confirm", "", &["confirme", "je confirme", "oui confirme", "oui"], Kind::Confirm),
+    c("cancel", "C'est annulé.", &["annule", "laisse tomber", "non annule", "non"], Kind::Cancel),
     // Vol
     c("ready", "Je prépare le vaisseau.", &["prépare le vaisseau", "prêt au vol", "démarre le vaisseau", "allume tout"], Act(&["v_flightready"])),
     c("gear_down", "Je sors le train.", &["sors le train", "sors les trains", "sors le train d'atterrissage", "sors les trains d'atterrissage", "sortir le train d'atterrissage", "sortir les trains d'atterrissage", "déploie le train d'atterrissage"], Act(&["v_deploy_landing_system"])),
@@ -45,8 +47,9 @@ pub const COMMANDS: &[Command] = &[
     c("atc", "Je contacte la tour.", &["contacte la tour", "contacte l'ATC", "demande l'atterrissage", "demande à atterrir", "demande une autorisation d'atterrissage", "demande à décoller"], Act(&["v_atc_request"])),
     c("cargo_area", "Je demande une zone de chargement.", &["demande une zone de chargement", "demande la zone de fret"], Act(&["v_atc_loading_area_request"])),
     c("docking", "Je demande l'amarrage.", &["demande l'amarrage", "demande à s'amarrer"], Act(&["v_toggle_docking_request"])),
-    c("nav", "Je passe en navigation.", &["mode navigation", "passe en navigation", "passe en mode navigation", "mode nav"], Act(&["v_master_mode_set_nav"])),
-    c("scm", "Je passe en mode combat.", &["mode combat", "passe en mode combat", "mode S C M", "passe en S C M"], Act(&["v_master_mode_set_scm"])),
+    c("nav", "Je passe en navigation.", &["mode navigation", "passe en navigation", "passe en mode navigation", "mode nav", "passe en nav", "mets-toi en nav", "passe de S C M à nav"], Act(&["v_master_mode_set_nav"])),
+    c("scm", "Je passe en mode combat.", &["mode combat", "passe en mode combat", "mode S C M", "passe en S C M", "mets-toi en S C M", "passe de nav à S C M"], Act(&["v_master_mode_set_scm"])),
+    c("flight_mode", "Je change le mode de vol.", &["change le mode de vol", "change de mode de vol", "bascule le mode de vol", "passe à l'autre mode de vol"], Press("mode")),
     c("stealth", "Je passe en mode furtif.", &["mode furtif", "passe en mode furtif", "active le mode furtif"], Act(&["v_master_mode_set_stealth"])),
     c("quantum", "Je commande le quantum.", &["engage le quantum", "lance le quantum", "saut quantum", "coupe le quantum", "arrête le quantum"], Act(&["v_toggle_qdrive_engagement"])),
     c("vtol_on", "J'active le mode vertical.", &["active le mode vertical", "active le vé tol", "décollage vertical"], Act(&["v_vtol_on"])),
@@ -66,7 +69,7 @@ pub const COMMANDS: &[Command] = &[
     c("limiter_on", "J'active le limiteur.", &["active le limiteur", "active le limiteur de vitesse"], Act(&["v_ifcs_speed_limiter_on"])),
     c("limiter_off", "Je coupe le limiteur.", &["coupe le limiteur", "coupe le limiteur de vitesse"], Act(&["v_ifcs_speed_limiter_off"])),
     c("transform", "Je change la configuration.", &["transforme le vaisseau", "change la configuration", "déplie les ailes", "replie les ailes"], Act(&["v_transform_cycle"])),
-    c("ping", "J'envoie un signal radar.", &["envoie un ping", "lance un ping", "ping radar", "balaie la zone"], Act(&["v_invoke_ping"])),
+    c("ping", "J'envoie un signal radar.", &["envoie un ping", "lance un ping", "ping radar", "balaie la zone", "balaye la zone", "cherche autour de nous"], Act(&["v_invoke_ping"])),
     c("hail", "Je contacte la cible.", &["appelle la cible", "contacte la cible", "appelle ce vaisseau"], Act(&["v_target_hail"])),
     // Feux, portes, énergie
     c("lights_on", "J'allume les feux.", &["allume les feux", "allume les phares", "allume les lumières", "allumer les feux", "allumer les phares", "allumer les lumières"], Act(&["v_lights_on"])),
@@ -89,14 +92,14 @@ pub const COMMANDS: &[Command] = &[
     c("op_flight", "Je passe en mode vol.", &["mode vol", "passe en mode vol"], Act(&["v_set_flight_mode"])),
     c("op_mining", "Je passe en mode minage.", &["mode minage", "passe en mode minage"], Act(&["v_set_mining_mode"])),
     c("op_salvage", "Je passe en mode récupération.", &["mode récupération", "mode salvage", "passe en mode récupération"], Act(&["v_set_salvage_mode"])),
-    c("op_scan", "Je passe en mode scan.", &["mode scan", "passe en mode scan"], Act(&["v_set_scan_mode"])),
-    c("op_guns", "Je passe aux armes.", &["mode armes", "passe en mode armes"], Act(&["v_set_guns_mode"])),
+    c("op_scan", "Je passe en mode scan.", &["mode scan", "passe en mode scan", "mode scanner", "active le scanner", "passe en mode analyse", "mode analyse"], Act(&["v_set_scan_mode"])),
+    c("op_guns", "Je passe aux armes.", &["mode armes", "passe en mode armes", "passe aux armes"], Act(&["v_set_guns_mode"])),
     c("op_refuel", "Je passe en mode ravitaillement.", &["mode ravitaillement"], Act(&["v_set_refuel_mode"])),
     c("op_next", "Je passe au mode suivant.", &["mode suivant", "passe au mode suivant", "change de mode"], Act(&["v_operator_mode_cycle_forward"])),
     c("op_back", "Je reviens au mode précédent.", &["mode précédent", "reviens au mode précédent"], Act(&["v_operator_mode_cycle_back"])),
     c("stagger_on", "Tes armes tirent l'une après l'autre.", &["tir alterné", "active le tir alterné", "passe en tir alterné"], Act(&["v_weapon_staggered_fire_on"])),
     c("stagger_off", "Tes armes tirent toutes ensemble.", &["tir groupé", "active le tir groupé", "passe en tir groupé", "coupe le tir alterné"], Act(&["v_weapon_staggered_fire_off"])),
-    c("scan", "Je lance l'analyse.", &["scanne la cible", "analyse la cible"], Act(&["v_scanning_trigger_scan"])),
+    c("scan", "Je lance l'analyse.", &["scanne la cible", "analyse la cible", "lance l'analyse"], Act(&["v_scanning_trigger_scan"])),
     // Personnage
     c("mobiglas", "C'est fait pour le mobiGlas.", &["ouvre le mobiglas", "ferme le mobiglas", "mobiglas"], Act(&["mobiglas"])),
     c("map", "C'est fait pour la carte stellaire.", &["ouvre la carte", "ferme la carte", "carte stellaire"], Act(&["v_starmap"])),
@@ -122,7 +125,7 @@ pub const COMMANDS: &[Command] = &[
     c("ask_fuel", "", &["niveau de carburant", "combien de carburant", "il reste combien de carburant", "état du carburant"], Ask(Info::Fuel)),
     c("ask_speed", "", &["quelle est la vitesse", "à quelle vitesse on va", "vitesse actuelle"], Ask(Info::Speed)),
     c("ask_place", "", &["où est-ce qu'on est", "où suis-je", "où on est"], Ask(Info::Place)),
-    c("ask_contract", "", &["où en est le contrat", "quel est mon contrat", "quel est l'objectif", "état du contrat", "combien de temps il reste"], Ask(Info::Contract)),
+    c("ask_contract", "", &["où en est le contrat", "où en est mon contrat", "quel est mon contrat", "quel est l'objectif", "état du contrat", "combien de temps il reste"], Ask(Info::Contract)),
     c("ask_health", "", &["comment je vais", "quelle est ma santé", "état de santé"], Ask(Info::Health)),
     c("ask_oxygen", "", &["combien d'oxygène", "niveau d'oxygène", "il me reste combien d'oxygène"], Ask(Info::Oxygen)),
     c("ask_food", "", &["est-ce que j'ai faim", "est-ce que j'ai soif", "niveau d'hydratation"], Ask(Info::Food)),
@@ -137,6 +140,8 @@ pub const MISSING: &str = "Le jeu ne propose pas cette action.";
 pub const UNKNOWN_ORDER: &str = "Je n'ai pas compris cet ordre, alors je n'ai rien fait. Redis-le autrement ?";
 pub const NOT_CONNECTED: &str = "Connecte-moi d'abord au jeu.";
 pub const NO_ANSWER: &str = "Le jeu n'a pas répondu. Vérifie que « Game Telemetry Actions » est sur Yes.";
+pub const ENGINES_OFF: &str = "Les moteurs sont éteints.";
+pub const STILL: &str = "J'ai envoyé l'ordre, mais le vaisseau n'a pas encore changé de mode.";
 pub const SAMPLE: &str = "Bonjour, tout est prêt.";
 
 pub fn find(id: &str) -> Option<&'static Command> {
@@ -146,7 +151,7 @@ pub fn find(id: &str) -> Option<&'static Command> {
 /// Vrai pour une phrase écrite d'avance, donc sans donnée de jeu. Seules celles-là peuvent
 /// partir vers un service en ligne : la licence de CIG garde la télémétrie chez le joueur.
 pub fn is_fixed(text: &str) -> bool {
-    [SURE, NOTHING, MISSING, UNKNOWN_ORDER, NOT_CONNECTED, NO_ANSWER, SAMPLE].contains(&text)
+    [SURE, NOTHING, MISSING, UNKNOWN_ORDER, NOT_CONNECTED, NO_ANSWER, SAMPLE, STILL].contains(&text)
         || COMMANDS.iter().any(|c| !c.reply.is_empty() && c.reply == text)
         || crate::actions::REPLIES.contains(&text)
 }
@@ -161,7 +166,7 @@ pub fn answer(info: Info, v: &View) -> String {
             let mut parts = Vec::new();
             if let Some(s) = ship {
                 if let Some(h) = s.hull { parts.push(format!("La coque est à {}.", pct(h))); }
-                if let Some(h) = s.hydrogen { parts.push(format!("Hydrogène à {}.", pct(h))); }
+                if s.engines_off { parts.push(ENGINES_OFF.into()); } else if let Some(h) = s.hydrogen { parts.push(format!("Hydrogène à {}.", pct(h))); }
             } else if let Some(h) = v.health {
                 parts.push(format!("Santé à {}.", pct(h)));
             }
@@ -171,10 +176,12 @@ pub fn answer(info: Info, v: &View) -> String {
             for a in &v.alerts {
                 if !parts.contains(&a.text) { parts.push(a.text.clone()); }
             }
+            parts.extend(v.note.iter().map(|n| format!("{n}.")));
             parts.join(" ")
         }
         Info::Shields => match ship {
             None => aboard(),
+            Some(s) if s.shields_rest && !s.shields.is_empty() => "En navigation, les boucliers sont coupés. C'est normal.".into(),
             Some(s) => {
                 let names: &[&str] = match s.shields.len() {
                     0 => return unknown(),
@@ -187,6 +194,7 @@ pub fn answer(info: Info, v: &View) -> String {
         },
         Info::Hull => ship.map_or_else(aboard, |s| s.hull.map_or_else(unknown, |h| format!("La coque est à {}.", pct(h)))),
         Info::Fuel => ship.map_or_else(aboard, |s| match (s.hydrogen, s.quantum_fuel) {
+            _ if s.engines_off => format!("{ENGINES_OFF} Je ne peux pas lire le carburant."),
             (Some(h), Some(q)) => format!("Hydrogène à {}, quantum à {}.", pct(h), pct(q)),
             (Some(h), None) => format!("Hydrogène à {}.", pct(h)),
             _ => unknown(),
@@ -259,7 +267,7 @@ fn spoken_time(seconds: f32) -> String {
 }
 
 /// Minuscules, sans accents ni ponctuation, pour comparer deux phrases.
-fn plain(text: &str) -> String {
+pub fn plain(text: &str) -> String {
     let text: String = text
         .to_lowercase()
         .chars()
@@ -274,7 +282,8 @@ fn plain(text: &str) -> String {
             _ => ' ',
         })
         .collect();
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
+    // Whisper écrit « SCM », la liste de Windows veut des lettres séparées.
+    text.split_whitespace().collect::<Vec<_>>().join(" ").replace("s c m", "scm").replace("a t c", "atc").replace("ve tol", "vtol")
 }
 
 const BEFORE: [&str; 17] = [
@@ -288,8 +297,186 @@ const AFTER: [&str; 5] = ["nova", "s il te plait", "merci", "maintenant", "stp"]
 /// Un ordre peut suivre une remarque : « Il fait jour. Éteins les feux. »
 pub fn spoken(text: &str) -> Option<&'static Command> {
     exact(text).or_else(|| {
-        parts(text).into_iter().rev().filter_map(exact).find(|c| matches!(c.kind, Kind::Act(_) | Kind::Risky(_)))
+        parts(text).into_iter().rev().filter_map(exact).find(|c| matches!(c.kind, Kind::Act(_) | Kind::Risky(_) | Kind::Press(_)))
     })
+}
+
+/// Un ordre reconnu à un mot près. « Sûr » si le mot est presque juste, sinon Nova demande.
+pub enum Near {
+    Sure(&'static Command),
+    Maybe(&'static Command),
+}
+
+/// Compare mot à mot avec les phrases connues. Le verbe doit être le bon : « allume » n'est jamais pris pour « éteins ».
+pub fn near(text: &str) -> Option<Near> {
+    if !unknown_order(text) && !roots(&plain(text)).first().is_some_and(|w| w == "mod") {
+        return sounds_like(text);
+    }
+    let said = roots(&polite(&plain(parts(text).last().copied().unwrap_or(text))));
+    let verbs: Vec<String> = ORDERS.iter().flat_map(|o| roots(o)).collect();
+    let mut best: Option<(f32, &Command)> = None;
+    let mut second = 0f32;
+    for command in COMMANDS.iter().filter(|c| matches!(c.kind, Kind::Act(_) | Kind::Risky(_) | Kind::Press(_))) {
+        let score = command.phrases.iter().map(|p| likeness(&said, &roots(&plain(p)), &verbs)).fold(0f32, f32::max);
+        match best {
+            Some((top, _)) if score <= top => second = second.max(score),
+            _ => {
+                second = best.map_or(0., |(top, _)| top);
+                best = Some((score, command));
+            }
+        }
+    }
+    let (score, command) = best?;
+    // Deux ordres aussi proches l'un que l'autre : mieux vaut demander.
+    match score {
+        s if s >= 0.72 && s - second >= 0.1 => Some(Near::Sure(command)),
+        s if s >= 0.5 => Some(Near::Maybe(command)),
+        _ => sounds_like(text),
+    }
+}
+
+/// Des mots collés ou déformés, comme « Mutscan » pour « mode scan » : Nova demande toujours avant d'agir.
+fn sounds_like(text: &str) -> Option<Near> {
+    let mut all: Vec<(f32, &'static Command)> = COMMANDS
+        .iter()
+        .filter(|c| matches!(c.kind, Kind::Act(_) | Kind::Risky(_) | Kind::Press(_)))
+        .map(|c| (resembles(text, c), c))
+        .collect();
+    all.sort_by(|a, b| b.0.total_cmp(&a.0));
+    (all[0].0 >= 0.66 && all[0].0 - all[1].0 >= 0.04).then(|| Near::Maybe(all[0].1))
+}
+
+/// De 0 à 1, à quel point cette phrase sonne comme cet ordre. Une négation, une question ou un verbe contraire donnent 0.
+pub fn resembles(text: &str, command: &Command) -> f32 {
+    let said = polite(&plain(text));
+    let words: Vec<&str> = said.split(' ').collect();
+    if text.contains('?') || words.len() > 9 || words.iter().any(|w| ["pas", "jamais", "plus"].contains(w)) {
+        return 0.;
+    }
+    let verb = |t: &str| t.split(' ').next().filter(|w| ORDERS.contains(w)).map(|w| roots(w).concat());
+    let (mine, sound) = (verb(&said), sound(&said));
+    command
+        .phrases
+        .iter()
+        .map(|p| plain(p))
+        .filter(|p| match (&mine, verb(p)) {
+            (Some(a), Some(b)) => *a == b,
+            _ => true,
+        })
+        .map(|p| {
+            let known = self::sound(&p);
+            1. - distance(&sound, &known) as f32 / sound.chars().count().max(known.chars().count()).max(1) as f32
+        })
+        .fold(0., f32::max)
+}
+
+/// La phrase à peu près comme on l'entend, sans espaces.
+fn sound(text: &str) -> String {
+    let mut out: String = text.split(' ').map(|w| w.trim_end_matches(['e', 's', 't', 'z'])).collect();
+    for (written, heard) in [("eau", "o"), ("au", "o"), ("ai", "e"), ("ei", "e"), ("ph", "f"), ("qu", "k"), ("c", "k")] {
+        out = out.replace(written, heard);
+    }
+    let mut letters: Vec<char> = out.chars().collect();
+    letters.dedup();
+    letters.into_iter().collect()
+}
+
+/// 1 si tout est pareil, la ressemblance du seul mot différent sinon, 0 au-delà.
+fn likeness(said: &[String], known: &[String], verbs: &[String]) -> f32 {
+    if said.len() != known.len() || said.len() < 2 {
+        return 0.;
+    }
+    let mut score = 1f32;
+    for (a, b) in said.iter().zip(known).filter(|(a, b)| a != b) {
+        if score < 1. || verbs.contains(a) || verbs.contains(b) {
+            return 0.;
+        }
+        let long = a.chars().count().max(b.chars().count());
+        score = 1. - distance(a, b) as f32 / long as f32;
+    }
+    score
+}
+
+fn distance(a: &str, b: &str) -> usize {
+    let b: Vec<char> = b.chars().collect();
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, x) in a.chars().enumerate() {
+        let mut corner = row[0];
+        row[0] = i + 1;
+        for (j, y) in b.iter().enumerate() {
+            let above = row[j + 1];
+            row[j + 1] = (above + 1).min(row[j] + 1).min(corner + usize::from(x != *y));
+            corner = above;
+        }
+    }
+    row[b.len()]
+}
+
+/// Les mots utiles, sans leur terminaison muette : « allumer », « allumez » et « allume » se valent.
+pub fn roots(text: &str) -> Vec<String> {
+    const SMALL: [&str; 26] = [
+        "le", "la", "les", "l", "un", "une", "des", "du", "de", "d", "mon", "ma", "mes", "ton", "ta", "tes", "en", "au", "aux", "a", "moi", "toi", "nous", "ce", "cette", "s",
+    ];
+    let mut out: Vec<String> = Vec::new();
+    for word in text.split(' ').filter(|w| !w.is_empty() && !SMALL.contains(w)) {
+        let after_mode = out.last().is_some_and(|w| w == "mod");
+        let word = match word {
+            // « Scan » est court : l'écoute l'écrit de bien des façons.
+            "scanne" | "scanner" | "scanneur" | "scane" | "scann" | "scans" | "skan" | "scam" | "stan" | "scene" if after_mode => "scan",
+            "nave" | "naf" | "nef" | "navs" if after_mode => "nav",
+            "pingue" | "pink" | "pin" | "pings" if out.last().is_some_and(|w| w.starts_with("envoi") || w == "lanc") => "ping",
+            w => w,
+        };
+        let mut root = word;
+        if word.len() >= 4 {
+            for end in ["ons", "ez", "er", "es", "e", "s", "t", "x"] {
+                if let Some(short) = word.strip_suffix(end) {
+                    root = short;
+                    break;
+                }
+            }
+        }
+        let mut letters: Vec<char> = root.chars().collect();
+        letters.dedup(); // « Scan » et « scanne » se valent.
+        out.push(letters.into_iter().collect());
+    }
+    out
+}
+
+/// Sans les politesses autour.
+fn polite(text: &str) -> String {
+    let mut rest = text;
+    while let Some(shorter) = BEFORE.iter().find_map(|p| rest.strip_prefix(p)?.strip_prefix(' ')).or_else(|| AFTER.iter().find_map(|s| rest.strip_suffix(s)?.strip_suffix(' '))) {
+        rest = shorter;
+    }
+    rest.to_owned()
+}
+
+/// Ce que le joueur demande de retenir : « Retiens que mon vaisseau est un Meteor ».
+pub fn to_remember(text: &str) -> Option<String> {
+    const ASKS: [&str; 7] = ["retiens que", "retiens", "souviens toi que", "rappelle toi que", "note que", "n oublie pas que", "memorise que"];
+    let said = plain(text);
+    let mut skipped = 0;
+    let mut rest = said.as_str();
+    while let Some((p, shorter)) = BEFORE.iter().find_map(|p| Some((p, rest.strip_prefix(p)?.strip_prefix(' ')?))) {
+        skipped += p.split(' ').count();
+        rest = shorter;
+    }
+    let ask = ASKS.iter().find(|a| rest.strip_prefix(**a).is_some_and(|r| r.starts_with(' ')))?;
+    skipped += ask.split(' ').count();
+    // On reprend les mots d'origine, avec leurs accents et leurs majuscules.
+    let mut words = 0;
+    let mut inside = false;
+    let start = text.char_indices().find(|(_, c)| {
+        let letter = c.is_alphanumeric();
+        if letter && !inside {
+            words += 1;
+        }
+        inside = letter;
+        words > skipped
+    })?.0;
+    let kept = text[start..].trim().trim_end_matches(['.', '!']).trim();
+    (!kept.is_empty()).then(|| kept.to_owned())
 }
 
 /// Vrai si le joueur donne un ordre que Nova n'a pas reconnu. L'IA ne doit pas y répondre :
@@ -305,12 +492,12 @@ pub fn unknown_order(text: &str) -> bool {
     })
 }
 
-const ORDERS: [&str; 46] = [
+const ORDERS: [&str; 57] = [
     "allume", "allumer", "eteins", "eteindre", "eteint", "coupe", "couper", "active", "activer", "desactive", "desactiver",
     "sors", "sortir", "rentre", "rentrer", "ouvre", "ouvrir", "ferme", "fermer", "verrouille", "verrouiller", "deverrouille",
     "deverrouiller", "demarre", "demarrer", "arrete", "arreter", "lance", "lancer", "engage", "engager", "passe", "passer",
     "mets", "mettre", "enleve", "enlever", "retire", "largue", "larguer", "deploie", "deployer", "contacte", "contacter",
-    "augmente", "baisse",
+    "augmente", "baisse", "change", "changer", "bascule", "basculer", "envoie", "envoyer", "scanne", "analyse", "prepare", "balaie", "transforme",
 ];
 
 /// Les phrases sans point d'interrogation, et leur fin après la dernière virgule.
@@ -326,7 +513,11 @@ fn exact(text: &str) -> Option<&'static Command> {
     let text = plain(text);
     let mut rest = text.as_str();
     loop {
-        let found = COMMANDS.iter().find(|c| c.phrases.iter().any(|p| plain(p) == rest));
+        let said = roots(rest);
+        let found = COMMANDS
+            .iter()
+            .find(|c| c.phrases.iter().any(|p| plain(p) == rest))
+            .or_else(|| COMMANDS.iter().find(|c| said.len() > 1 && c.phrases.iter().any(|p| roots(&plain(p)) == said)));
         if found.is_some() {
             return found;
         }

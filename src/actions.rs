@@ -60,6 +60,11 @@ pub fn resolve(
         .find(|name| offered.iter().any(|o| o == name))
 }
 
+/// Les emotes que le jeu annonce dans sa liste.
+pub fn emotes(offered: &[String]) -> Vec<String> {
+    offered.iter().filter(|name| name.starts_with("emote_")).cloned().collect()
+}
+
 pub fn buttons(
     ids: &[&'static str],
     frame: Option<&TelemetryStreamResponse>,

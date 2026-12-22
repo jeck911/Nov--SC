@@ -17,6 +17,7 @@ const ICONS = {
   starmap: 'M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8M3 16c3 3 18-5 18-8s-18 5-18 8',
   mobiglas: 'M7 3h10v18H7zM10 7h4M10 11h4M11 18h2',
   flashlight: 'M3 9h9l4-3v12l-4-3H3zM19 8l2-1M19 12h3M19 16l2 1',
+  emotes: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M8 14c2 3 6 3 8 0M9 9v1M15 9v1',
   helmet: 'M4 13a8 8 0 0 1 16 0v4l-4 3H8l-4-3zM7 12h10v3l-2 1H9l-2-1z',
 };
 const LINKS = {
@@ -52,6 +53,7 @@ function makeButton(b) {
   label.append(document.createElement('b'), document.createElement('small'));
   el.append(svg, label);
   el.addEventListener('click', async () => {
+    if (b.id === 'emotes') { openEmotes(); return; }
     try { say(`${b.name} : ${(await invoke('press', { id: b.id })).toLowerCase()}`, 'contente'); }
     catch (error) { say(String(error), 'clin'); }
   });
@@ -63,8 +65,56 @@ function updateButton(el, b) {
   el.setAttribute('aria-pressed', b.on);
   el.disabled = !b.available;
 }
+// Emotes : la liste vient du jeu, les favoris restent sur ce PC.
+const EMOTES = { agree: 'Oui', angry: 'En colère', atease: 'Repos', attention: 'Garde-à-vous', blah: 'Blabla', bored: 'Ennui', bow: "S'incliner", burp: 'Roter', cheer: 'Acclamer', chicken: 'Poulet', clap: 'Applaudir', come: 'Viens', cry: 'Pleurer', dance: 'Danser', disagree: 'Non', failure: 'Raté', flex: 'Montrer ses muscles', flirt: 'Séduire', follow: 'Suis-moi', forward: 'En avant', gasp: 'Surprise', gloat: 'Se vanter', greet: 'Accueillir', laugh: 'Rire', launch: 'Décollage', left: 'À gauche', no: 'Non', point: 'Montrer du doigt', right: 'À droite', rude: 'Geste grossier', salute: 'Salut militaire', sit: "S'asseoir", sleep: 'Dormir', smell: 'Ça sent mauvais', stop: 'Stop', taunt: 'Provoquer', threaten: 'Menacer', wait: 'Attends', wave: 'Coucou', whistle: 'Siffler', yes: 'Oui' };
+const favorites = new Set(JSON.parse(localStorage.getItem('emotes') ?? '[]'));
+const flat = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+let emotes = [];
+function emoteName(id) {
+  const raw = id.slice('emote_'.length), words = raw.replace(/_+/g, ' ').trim();
+  return EMOTES[raw.toLowerCase()] ?? words.charAt(0).toUpperCase() + words.slice(1);
+}
+function emoteRow(e) {
+  const row = document.createElement('div'), play = document.createElement('button'), star = document.createElement('button');
+  play.type = star.type = 'button';
+  play.className = 'play'; play.textContent = play.title = e.name;
+  play.addEventListener('click', async () => {
+    try { await invoke('emote', { name: e.id }); $('emote-note').textContent = `${e.name} : c'est fait.`; }
+    catch (error) { $('emote-note').textContent = `${e.name} : ${error}`; }
+  });
+  const kept = favorites.has(e.id);
+  star.className = 'star'; star.textContent = kept ? '★' : '☆'; star.dataset.id = e.id;
+  star.setAttribute('aria-pressed', kept); star.setAttribute('aria-label', `${e.name} en favori`);
+  star.addEventListener('click', () => {
+    if (!favorites.delete(e.id)) favorites.add(e.id);
+    localStorage.setItem('emotes', JSON.stringify([...favorites]));
+    listEmotes();
+    document.querySelector(`.star[data-id="${CSS.escape(e.id)}"]`)?.focus();
+  });
+  row.append(play, star);
+  return row;
+}
+function listEmotes() {
+  const words = flat($('emote-search').value).split(' ').filter(Boolean);
+  const found = emotes.filter(e => words.every(w => e.key.includes(w)));
+  const group = (title, list) => { if (!list.length) return []; const h = document.createElement('h3'); h.textContent = title; return [h, ...list.map(emoteRow)]; };
+  $('emote-list').replaceChildren(...group('Favoris', found.filter(e => favorites.has(e.id))), ...group('Toutes les emotes', found.filter(e => !favorites.has(e.id))));
+  $('emote-note').textContent = !emotes.length ? 'Le jeu ne propose aucune emote pour le moment.' : !found.length ? 'Aucune emote ne correspond.' : '';
+}
+async function openEmotes() {
+  const ids = await invoke('emotes').catch(() => []);
+  emotes = [...new Set(ids)].map(id => { const name = emoteName(id); return { id, name, key: flat(`${name} ${id.replace(/_/g, ' ')}`) }; }).sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+  $('emote-search').value = '';
+  listEmotes();
+  $('emotes').showModal();
+}
+$('emote-search').addEventListener('input', listEmotes);
+$('emotes-close').addEventListener('click', () => $('emotes').close());
 // Voix : préférences gardées sur ce PC, clé ElevenLabs gardée par Windows.
 const prefs = { engine: 'windows', alerts: true, voice: {}, volume: 1, muted: false, ...JSON.parse(localStorage.getItem('voix') ?? '{}') };
+// Avant, un seul bouton était possible : on le garde.
+prefs.binds ??= prefs.bind ? [prefs.bind] : [];
+delete prefs.bind;
 const save = () => localStorage.setItem('voix', JSON.stringify(prefs));
 let warned = false;
 let welcoming = true, waiting = false;
@@ -92,30 +142,47 @@ async function otherLocal(ask) {
     return await ask('voicebox');
   } catch { return null; }
 }
+// Une longue réponse est dite phrase par phrase : la première part sans attendre les autres.
+function sentences(message) {
+  const out = [];
+  for (const piece of message.match(/[^.!?…]+[.!?…]*[»"]?\s*/g) ?? [message]) {
+    if (out.length && out.at(-1).length < 25) out[out.length - 1] += piece; else out.push(piece);
+  }
+  if (out.length > 1 && out.at(-1).length < 12) out.splice(-2, 2, out.at(-2) + out.at(-1));
+  return out;
+}
+async function voiceOf(message) {
+  const ask = engine => invoke('speak', { engine, voice: prefs.voice[engine] ?? '', text: message });
+  try { const audio = await ask(prefs.engine); warned = false; return audio; }
+  catch (error) {
+    const audio = await otherLocal(ask);
+    if (audio) return audio;
+    $('voice-error').textContent = String(error);
+    if (prefs.engine === 'windows') return null;
+    if (!warned) { warned = true; say(`Voix Windows en secours. ${error}`, 'clin'); }
+    return ask('windows').catch(() => null); // Secours : la voix de Windows.
+  }
+}
 async function speak(message) {
   if (prefs.engine === 'off' || prefs.muted || !message) return;
   const mine = ++turn;
-  const ask = engine => invoke('speak', { engine, voice: prefs.voice[engine] ?? '', text: message });
-  let audio;
-  try { audio = await ask(prefs.engine); warned = false; }
-  catch (error) { audio = await otherLocal(ask); if (!audio) {
-    $('voice-error').textContent = String(error);
-    if (prefs.engine === 'windows') return;
-    if (!warned) { warned = true; say(`Voix Windows en secours. ${error}`, 'clin'); }
-    audio = await ask('windows').catch(() => null); // Secours : la voix de Windows.
-  } }
-  while (listening) await new Promise(done => setTimeout(done, 50)); // Nova ne parle pas en même temps que toi.
-  if (!audio || mine !== turn || prefs.muted) return; // Une réponse plus récente est arrivée.
-  playing?.pause();
-  const url = URL.createObjectURL(new Blob([audio]));
-  playing = new Audio(url);
-  playing.volume = prefs.volume;
-  playing.addEventListener('ended', () => URL.revokeObjectURL(url));
-  playing.play().catch(error => { $('voice-error').textContent = String(error); });
+  let before = null; // La phrase d'avant, encore en train d'être dite.
+  for (const part of ['nova', 'voicebox'].includes(prefs.engine) ? sentences(message) : [message]) {
+    const audio = await voiceOf(part);
+    await before;
+    while (listening) await new Promise(done => setTimeout(done, 50)); // Nova ne parle pas en même temps que toi.
+    if (!audio || mine !== turn || prefs.muted) return; // Une réponse plus récente est arrivée.
+    playing?.pause();
+    const url = URL.createObjectURL(new Blob([audio]));
+    const sound = playing = new Audio(url);
+    sound.volume = prefs.volume;
+    before = new Promise(done => { for (const end of ['ended', 'pause', 'error']) sound.addEventListener(end, done, { once: true }); }).then(() => URL.revokeObjectURL(url));
+    sound.play().catch(error => { $('voice-error').textContent = String(error); sound.dispatchEvent(new Event('error')); });
+  }
 }
 function readAlert(alert) {
   if (!prefs.alerts || !alert?.urgent) return;
-  const key = alert.text.replace(/\d+/g, '');
+  const key = alert.key + alert.level;
   if (key === lastAlert.key && Date.now() - lastAlert.at < 30000) return;
   lastAlert = { key, at: Date.now() };
   speak(alert.text);
@@ -154,9 +221,9 @@ function makeBar() {
 }
 function updateBar(el, g) {
   text(el.querySelector('span'), g.name);
-  text(el.querySelector('strong'), pct(g.value));
+  text(el.querySelector('strong'), g.note ?? pct(g.value));
   el.querySelector('b').style.width = `${(g.value ?? 0) * 100}%`;
-  el.className = shade(g.value);
+  el.className = g.note ? 'noted' : shade(g.value);
 }
 // Une jauge ronde : icône au centre, pourcentage dessous.
 const DIALS = {
@@ -196,7 +263,7 @@ const PLATES = [
 ];
 // Un bouclier d'un seul tenant entoure tout le vaisseau : quatre plaques, un seul chiffre.
 const faceOf = (faces, i) => faces.length === 1 ? 0 : i < faces.length ? i : -1;
-function drawShields(faces, on) {
+function drawShields(faces, on, rest) {
   const plates = $('shields'), labels = $('shield-text');
   if (!plates.children.length) {
     plates.append(...PLATES.map(([d]) => { const el = document.createElementNS(SVG, 'path'); el.setAttribute('d', d); return el; }));
@@ -206,7 +273,7 @@ function drawShields(faces, on) {
     const face = faceOf(faces, i), level = faces[face], alive = on && level > .005;
     plates.children[i].setAttribute('class', face < 0 ? 'none' : alive ? shade(level) : 'off');
     plates.children[i].style.fillOpacity = alive ? .1 + .35 * level : 0;
-    text(labels.children[i], face < 0 || i > 0 && faces.length === 1 ? '' : on ? pct(level) : 'Éteint');
+    text(labels.children[i], face < 0 || i > 0 && (rest || faces.length === 1) ? '' : rest ? 'Coupés en NAV' : on ? pct(level) : 'Éteint');
     labels.children[i].setAttribute('class', alive ? shade(level) : 'off');
   });
 }
@@ -218,6 +285,28 @@ const logoOf = maker => { const name = (maker ?? '').toLowerCase(), file = LOGOS
 $('logo').addEventListener('error', () => missing.add($('logo').dataset.name));
 const initials = maker => { const words = (maker ?? '').split(/[^A-Za-zÀ-ÿ0-9']+/).filter(Boolean); return (words.length > 1 ? words.map(w => w[0]).join('') : words[0] ?? '').slice(0, 4).toUpperCase(); };
 const metres = m => m == null ? NONE : m >= 1e9 ? `${num(m / 1e9, 1)} M km` : m >= 1000 ? `${num(m / 1000, 1)} km` : `${num(m)} m`;
+
+// La zone du haut : le plus grave en grand, le reste dessous. En voyage quantum, le temps et la distance prennent la grande place.
+const eta = s => s == null ? NONE : s < 60 ? `${num(s)} s` : s < 3600 ? `${Math.floor(s / 60)} min ${String(Math.floor(s % 60)).padStart(2, '0')} s` : `${Math.floor(s / 3600)} h ${String(Math.floor(s % 3600 / 60)).padStart(2, '0')} min`;
+const makeLine = () => document.createElement('li');
+function updateLine(el, a) { text(el, a.text.replace(/\.$/, '')); el.className = a.level; }
+function drawZone(v, s) {
+  const zone = $('zone');
+  zone.hidden = v.session !== 'game';
+  const red = v.alerts[0]?.level === 'rouge', trip = !!s?.traveling && !red;
+  const notes = v.note && !s?.traveling ? [{ id: 'note', text: v.note, level: 'bleu' }] : [];
+  const list = [...v.alerts.map(a => ({ id: a.key, text: a.text, level: a.level })), ...notes];
+  const main = trip ? null : list[0] ?? { text: 'Tout va bien', level: 'vert' };
+  const under = (trip ? list : list.slice(1)).slice(0, 3);
+  // Une alerte rouge prend la grande place, mais le voyage reste lisible dessous.
+  if (s?.traveling && red) under.unshift({ id: 'trip', text: `Arrivée dans ${eta(s.eta)}, ${metres(s.distance)}`, level: 'bleu' });
+  zone.className = main?.level ?? 'voyage';
+  $('zone-main').hidden = trip;
+  $('zone-trip').hidden = !trip;
+  text($('zone-main'), main?.text.replace(/\.$/, '') ?? '');
+  if (trip) { text($('trip-to'), s.destination ? `Vers ${s.destination}` : 'Voyage quantum'); text($('trip-time'), eta(s.eta)); text($('trip-far'), metres(s.distance)); }
+  fill($('zone-more'), under.slice(0, 3), makeLine, updateLine);
+}
 
 function render({ link, view: v }) {
   const [label, dot] = LINKS[link];
@@ -239,8 +328,9 @@ function render({ link, view: v }) {
   }
 
   // Le mode de vol et le ping restent possibles à la voix.
-  fill($('buttons'), ship ? v.ship_buttons.filter(b => b.id !== 'mode' && b.id !== 'ping') : v.foot_buttons, makeButton, updateButton);
-  drawShields(s?.shields ?? [], s?.shields_on);
+  fill($('buttons'), ship ? v.ship_buttons.filter(b => b.id !== 'mode' && b.id !== 'ping') : [...v.foot_buttons, { id: 'emotes', name: 'Emotes', state: 'Chercher et jouer', on: false, available: v.foot_buttons.some(b => b.available) }], makeButton, updateButton);
+  // En NAV, une seule mention suffit : c'est normal.
+  drawShields(s?.shields ?? [], s?.shields_on && !s?.shields_rest, s?.shields_rest);
   const sigle = initials(s?.maker), logo = logoOf(s?.maker);
   if (logo && $('logo').dataset.name !== logo) { $('logo').dataset.name = logo; $('logo').setAttribute('href', `logos/${logo}.png`); }
   $('logo').style.display = logo ? '' : 'none'; $('craft').style.display = logo ? 'none' : '';
@@ -248,17 +338,12 @@ function render({ link, view: v }) {
   text($('ship-name'), s?.name ?? 'Aucun vaisseau'); text($('ship-maker'), s ? s.maker : 'Prends les commandes');
   fill($('facts'), [{ name: 'Vitesse', value: s?.speed == null ? NONE : `${num(s.speed)} m/s` },
     { name: 'Altitude', value: metres(s?.altitude) }], makeFact, updateFact);
-  // Pendant le voyage quantum, le temps et la distance remplacent l'armement.
-  const trip = ship && !!s?.traveling;
-  $('p-trip').hidden = !trip;
-  $('p-arms').hidden = !ship || trip;
-  text($('trip-to'), s?.destination ?? 'En route');
-  fill($('trip'), [{ name: 'Arrivée dans', value: s?.eta == null ? NONE : s.eta < 60 ? `${num(s.eta)} s` : `${Math.floor(s.eta / 60)} min ${num(s.eta % 60)} s` }, { name: 'Distance', value: metres(s?.distance) }], makeFact, updateFact);
+  $('p-arms').hidden = !ship;
   text($('group'), s?.group === 'All Weapons' ? 'Toutes les armes' : s?.group ?? '');
   fill($('arms'), (s?.weapons ?? []).map(a => ({ name: a.count > 1 ? `${a.count} × ${a.name}` : a.name, value: a.ready === a.count ? 'Prêt' : a.ready ? `${a.ready} sur ${a.count}` : 'Pas prêt', tone: a.ready === a.count ? 'good' : 'warn' })), makeFact, updateFact);
   fill($('fight'), [{ name: 'Mode', value: s?.mode || NONE }, { name: 'Tir', value: s?.staggered == null ? NONE : s.staggered ? 'Alterné' : 'Groupé' },
     { name: 'Leurres', value: num(s?.decoys) }, { name: 'Brouillage', value: num(s?.noise) }], makeFact, updateFact);
-  fill($('tanks'), [{ name: 'Coque', value: s?.hull }, { name: 'Hydrogène', value: s?.hydrogen }, { name: 'Quantum', value: s?.quantum_fuel }], makeBar, updateBar);
+  fill($('tanks'), [{ name: 'Coque', value: s?.hull }, { name: 'Hydrogène', value: s?.hydrogen, note: s?.engines_off && s.hydrogen == null ? 'Moteurs éteints' : null }, { name: 'Quantum', value: s?.quantum_fuel, note: s?.engines_off && s.quantum_fuel == null ? 'Moteurs éteints' : null }], makeBar, updateBar);
   const open = s?.doors_open, locked = s?.doors_locked;
   text($('doors'), open == null ? NONE : open ? 'Ouvertes' : locked ? 'Fermées à clé' : 'Fermées');
   $('doors').className = open && !s.landed ? 'warn' : '';
@@ -270,12 +355,12 @@ function render({ link, view: v }) {
   const off = s?.systems && SYSTEMS.filter((_, i) => !s.systems[i]);
   text($('systems'), !off ? NONE : !off.length ? 'Tous allumés' : off.length === SYSTEMS.length ? 'Tous éteints' : `Éteint : ${off.join(', ')}`);
   $('systems').className = !off ? '' : off.length ? 'warn' : 'good';
-  // En vaisseau, « Toi » n'apparaît que si quelque chose est bas.
-  const low = [['Santé', v.health, .5], ['Oxygène', v.oxygen, .5], ['Faim', v.hunger, .35], ['Soif', v.thirst, .35]].filter(([, value, limit]) => value != null && value < limit);
-  $('p-you').hidden = !low.length;
-  fill($('gauges'), low.map(([name, value]) => ({ id: name, name, value })), makeBar, updateBar);
   fill($('dials-l'), [{ id: 'health', name: 'Santé', value: v.health }, { id: 'oxygen', name: 'Oxygène', value: v.oxygen }], makeDial, updateDial);
   fill($('dials-r'), [{ id: 'thirst', name: 'Soif', value: v.thirst }, { id: 'hunger', name: 'Faim', value: v.hunger }], makeDial, updateDial);
+  $('vitals').hidden = ship || v.session !== 'game';
+  fill($('vitals'), [{ name: 'Cœur', value: v.heart == null ? NONE : `${num(v.heart)} bpm` }, { name: 'Corps', value: v.body_temp == null ? NONE : `${num(v.body_temp, 1)} °C` },
+    ...(v.drugs > 0 ? [{ name: 'Drogue', value: ['', 'Légère', 'Forte', 'Overdose'][Math.min(3, v.drugs)], tone: v.drugs > 2 ? 'bad' : 'warn' }] : [])], makeFact, updateFact);
+  drawZone(v, ship ? s : null);
   text($('air'), v.breathable == null ? NONE : v.breathable ? 'Air respirable' : 'Air non respirable, garde ton casque');
   $('air').className = v.breathable == null ? '' : v.breathable ? 'good' : 'bad';
   fill($('outside'), [{ name: 'Température', value: v.outside_temp == null ? NONE : `${num(v.outside_temp)} °C` }, { name: 'Pression', value: v.pressure == null ? NONE : `${num(v.pressure, 1)} atm` },
@@ -305,17 +390,17 @@ function render({ link, view: v }) {
   if (link === 'connected' || link === 'sim') readAlert(first);
   const calm = { idle: 'Connecte-moi au jeu ou lance le mode simulé.', connecting: 'Je cherche le jeu.', refused: 'Le jeu refuse la phrase secrète. Copie-la à nouveau.', offline: 'Je ne trouve pas le jeu. Je réessaie tout seul.' }[link]
     ?? (v.session === 'game' ? 'Tout va bien.' : 'J\'attends que tu entres en jeu.');
-  const urgent = !reply && first?.urgent;
+  const urgent = !reply && first?.level === 'rouge';
   $('nova').className = `panel ${urgent ? 'urgent' : ''} ${playing && !playing.paused && !playing.ended ? 'talking' : ''}`;
   const awake = v.session === 'game';
   const pose = `nova/${reply?.mood ?? (urgent ? 'alerte' : link === 'connecting' ? 'reflechit' : link === 'refused' ? 'clin' : awake ? 'normal' : 'dodo')}.png`;
   if ($('pose').getAttribute('src') !== pose) $('pose').setAttribute('src', pose);
   $('says').classList.toggle('long', (reply?.message.length ?? 0) > 90);
-  const more = v.alerts.length - 1;
-  text($('heard'), reply?.heard ? `Tu as dit : « ${reply.heard} »` : !reply && more > 0 ? `Et ${more} ${more > 1 ? 'autres alertes' : 'autre alerte'}` : '');
+  text($('heard'), reply?.heard ? `Tu as dit : « ${reply.heard} »` : '');
   const date = new Date();
   text($('hour'), date.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }));
-  text($('says'), reply?.message ?? first?.text ?? calm);
+  // Les alertes sont en haut de l'image : ici, seulement ce que Nova dit.
+  text($('says'), reply?.message ?? (first && v.session === 'game' ? { rouge: 'Attention, regarde en haut !', orange: 'Il y a quelque chose à régler.', jaune: 'Rien de grave.' }[first.level] : calm));
 
   if (shown !== link) {
     if (link === 'connected' && $('setup').open) $('setup').close();
@@ -345,9 +430,18 @@ $('setup-form').addEventListener('submit', async event => {
 let listening = false, holding = false;
 const micTexts = () => {
   $('mic-text').textContent = listening ? 'Je t\'écoute, parle' : 'Maintiens pour parler';
-  $('mic-hint').textContent = listening ? 'Relâche quand tu as fini' : prefs.bind ? `Raccourci : ${prefs.bind.name}` : 'Raccourci à choisir dans « Réglages »';
-  $('bind-text').textContent = prefs.bind ? `${prefs.bind.name}. Ce bouton agit aussi dans le jeu : prends-en un que tu n'utilises pas.` : 'Clavier, souris, manette ou HOTAS. Il marche aussi quand le jeu est au premier plan.';
+  $('mic-hint').textContent = listening ? 'Relâche quand tu as fini' : prefs.binds.length ? prefs.binds.map(b => b.name).join(', ') : 'Bouton à choisir dans « Réglages »';
+  $('bind-text').textContent = prefs.binds.length ? 'N\'importe lequel fait parler. Ces boutons agissent aussi dans le jeu : prends-en que tu n\'utilises pas.' : 'Clavier, souris, manette ou HOTAS. Ils marchent aussi quand le jeu est au premier plan.';
+  $('binds').replaceChildren(...prefs.binds.map(b => {
+    const row = document.createElement('li'), drop = document.createElement('button');
+    row.append(b.name, drop);
+    drop.type = 'button'; drop.textContent = '✕'; drop.title = 'Retirer'; drop.setAttribute('aria-label', `Retirer ${b.name}`);
+    drop.addEventListener('click', () => { prefs.binds = prefs.binds.filter(x => x !== b); applyBinds(); $('bind').focus(); });
+    return row;
+  }));
 };
+const sameBind = (a, b) => { const { name: _, ...x } = a, { name: __, ...y } = b; return JSON.stringify(x) === JSON.stringify(y); };
+const applyBinds = () => { save(); invoke('bind', { bindings: prefs.binds }); micTexts(); };
 const hold = down => { if (down !== holding) { holding = down; invoke('hold', { down }); } };
 $('mic').addEventListener('pointerdown', e => { if (e.button === 0) { $('mic').setPointerCapture(e.pointerId); hold(true); } });
 for (const end of ['pointerup', 'pointercancel', 'lostpointercapture', 'blur']) $('mic').addEventListener(end, () => hold(false));
@@ -397,15 +491,25 @@ $('bind').addEventListener('click', async () => {
   $('bind').textContent = 'Appuie sur un bouton…';
   $('bind-text').textContent = 'Touche, bouton de souris, de manette ou de HOTAS. Échap pour annuler.';
   const found = await invoke('learn').catch(() => null);
-  if (found) { prefs.bind = found; save(); invoke('bind', { binding: found }); }
+  if (found && !prefs.binds.some(b => sameBind(b, found))) { prefs.binds.push(found); applyBinds(); }
   setTimeout(() => { learning = false; }, 400); // Le relâchement ne doit rien déclencher ici.
-  $('bind').textContent = 'Choisir un bouton';
+  $('bind').textContent = 'Ajouter un bouton';
   micTexts();
 });
-$('unbind').addEventListener('click', () => { prefs.bind = null; save(); invoke('bind', { binding: null }); micTexts(); });
-if (prefs.bind) invoke('bind', { binding: prefs.bind });
-micTexts();
-$('voice-open').addEventListener('click', () => { found = null; drawUpdate(); $('engine').value = prefs.engine; $('alerts').checked = prefs.alerts; $('voice').showModal(); listVoices(); });
+applyBinds();
+// Mémoire et journal : effacer demande un deuxième clic.
+const KEEP = { memoire: ['Tout effacer', 'Mémoire effacée.'], journal: ['Effacer le journal', 'Journal effacé.'] };
+const calmWipes = () => { for (const [what, [label]] of Object.entries(KEEP)) { $('wipe-' + what).textContent = label; $('wipe-' + what).dataset.sure = ''; } };
+for (const [what, [, done]] of Object.entries(KEEP)) {
+  $('open-' + what).addEventListener('click', () => invoke('open', { what }).then(() => { $('keep-text').textContent = ''; }, error => { $('keep-text').textContent = String(error); }));
+  $('wipe-' + what).addEventListener('click', async () => {
+    const button = $('wipe-' + what);
+    if (!button.dataset.sure) { calmWipes(); button.dataset.sure = '1'; button.textContent = 'Sûr ? Clique encore'; return; }
+    calmWipes();
+    $('keep-text').textContent = await invoke('wipe', { what }).then(() => done, String);
+  });
+}
+$('voice-open').addEventListener('click', () => { calmWipes(); $('keep-text').textContent = ''; found = null; drawUpdate(); $('engine').value = prefs.engine; $('alerts').checked = prefs.alerts; $('voice').showModal(); listVoices(); });
 $('about-open').addEventListener('click', () => { $('voice').close(); $('about-error').textContent = ''; $('about').showModal(); });
 // Mise à jour : un clic pour chercher, un deuxième pour installer.
 let found = null;

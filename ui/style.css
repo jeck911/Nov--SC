@@ -45,10 +45,10 @@ main{flex:1;min-height:0;display:grid;gap:14px;grid-template-columns:250px minma
 #picture{gap:0;padding:10px;align-items:center;background:radial-gradient(circle at 50% 44%,rgb(24 120 190/.35),transparent 62%),var(--panel)}
 #picture{position:relative}
 #ship-art{flex:1;min-height:0;width:100%}
-#community{position:absolute;left:12px;bottom:52px}
+#community{position:absolute;left:12px;bottom:68px}
 #marks{flex:none;text-wrap:balance;margin:4px 0 0;font-size:13.4px;line-height:1.25;text-align:center;color:var(--dim)}
-.foot #ship-art,.ship #body,.ship #sweep,.foot #p-you{display:none}
-#body{flex:1;min-height:0;width:100%;display:grid;grid-template-columns:1fr minmax(0,1.2fr) 1fr}
+.foot #ship-art,.ship #body,.ship #sweep{display:none}
+#body{flex:1;min-height:0;width:100%;display:grid;grid-template-rows:minmax(0,1fr);grid-template-columns:1fr minmax(0,1.2fr) 1fr}
 .figure{min-height:0;position:relative}.figure svg{position:absolute;width:100%;height:100%}
 .l4{--level:#4df0b4}.l3{--level:#ffd34d}.l2{--level:#ff9d5c}.l1{--level:#ff4d61}
 .holo{--tint:#2aa9e0;--line:#6fe0ff}
@@ -84,7 +84,6 @@ h1{font-size:30px;font-weight:600;line-height:1.15;max-width:100%;white-space:no
 .side .panel{flex:none}#right #contract{flex:1 1 auto}#left #p-short{flex:1 1 0}
 #right{overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--edge) transparent}
 #p-ship strong{font-weight:600;text-align:right}
-#p-trip{border-color:var(--ice)}#p-trip h3{font-size:19px;font-weight:600}#p-trip strong{color:var(--ice)}
 .rows{display:grid;gap:7px}.rows>div{display:flex;justify-content:space-between;gap:12px}.rows span{color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rows strong{font-weight:600;flex:none}
 #fight{grid-template-columns:1fr 1fr;column-gap:22px;border-top:1px solid var(--track);padding-top:9px}
 .good{color:var(--ok)}.warn{color:var(--hot)}.bad{color:#ff6b7b}
@@ -108,6 +107,26 @@ h1{font-size:30px;font-weight:600;line-height:1.15;max-width:100%;white-space:no
 #c-steps i{flex:1;height:7px;border-radius:4px;background:var(--track)}#c-steps i.done{background:var(--ice);box-shadow:0 0 8px rgb(53 214 255/.6)}
 #c-time{font-size:21px;font-weight:600;color:var(--ice)}
 
+#zone{flex:none;width:100%;min-height:92px;text-align:center;display:flex;flex-direction:column;gap:6px;z-index:1}
+#zone,#zone li{--tone:var(--ice)}#zone.vert{--tone:#4df0b4}#zone.jaune,#zone li.jaune{--tone:#ffd34d}#zone.orange,#zone li.orange{--tone:#ff9d5c}#zone.rouge,#zone li.rouge{--tone:#ff6b7b}#zone li.bleu{--tone:var(--ice)}
+#zone-main{border:1px solid var(--tone);border-radius:10px;padding:8px 14px;font-size:22px;line-height:1.2;font-weight:600;color:var(--tone);background:rgb(3 14 28/.72);text-wrap:balance}
+#zone.vert #zone-main{font-size:18px;border-color:rgb(77 240 180/.4)}
+#zone.orange #zone-main{background:#4a2410}
+#zone.rouge #zone-main{background:#8c1226;color:#fff;font-size:26px}
+#zone-more{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 18px;list-style:none;font-size:15px}
+#zone-more li{color:var(--tone)}#zone-more li::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--tone);margin-right:7px}
+#zone-trip{border:1px solid var(--ice);border-radius:10px;padding:8px 14px;background:rgb(3 14 28/.72)}
+#trip-to{color:var(--dim);font-size:17px}
+#zone-trip div{display:flex;flex-wrap:wrap;justify-content:center;align-items:baseline;gap:0 34px}
+#zone-trip strong{font-size:clamp(34px,4vw,54px);line-height:1.1;font-weight:600;color:var(--ice);white-space:nowrap;font-variant-numeric:tabular-nums}
+#zone-trip #trip-far{color:var(--ink)}
+#vitals{flex:none;display:flex;justify-content:center;gap:34px;margin:14px 0 6px}
+#vitals>div{text-align:center}#vitals span{color:var(--dim);font-size:14px}#vitals strong{display:block;font-size:20px;line-height:1.15;font-weight:600}
+.bars .noted{grid-template-columns:82px 1fr}.bars .noted i{display:none}.bars .noted strong{font-weight:400;color:var(--dim)}
+#binds{list-style:none;padding:0;display:grid;gap:6px;margin-bottom:10px}
+#binds li{display:flex;justify-content:space-between;align-items:center;border:1px solid var(--edge);border-radius:10px;padding-left:14px;background:var(--bg)}
+#binds button{width:46px;padding:0;color:var(--dim)}#binds button:hover{color:#ff6b7b}
+#voice .actions+.actions{margin-top:10px}#voice h3+p{margin-bottom:10px}#keep-text{min-height:22px;margin:8px 0 14px}
 #nova{flex:none;display:grid;grid-template-columns:126px minmax(0,1fr) auto auto;gap:20px;align-items:center;height:118px;padding:4px 20px}
 #nova.urgent{border-color:var(--hot);background:linear-gradient(90deg,#6b3214,transparent 60%),var(--panel)}
 #nova img{width:122px;height:auto;display:block}
@@ -132,6 +151,19 @@ h1{font-size:30px;font-weight:600;line-height:1.15;max-width:100%;white-space:no
 @keyframes talk{to{transform:translateY(-4px) rotate(1deg)}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important}}
 
+#emotes[open]{display:flex;flex-direction:column;gap:14px;height:min(640px,88vh)}
+#emotes .actions{margin:0}
+#emote-list{flex:1;min-height:0;overflow-y:auto;display:grid;grid-template-columns:1fr 1fr;gap:8px;align-content:start}
+#emote-list h3{grid-column:1/-1;font-size:14px;font-weight:600;color:var(--ice)}
+#emote-list div{display:flex;border:1px solid var(--edge);border-radius:10px;background:rgb(13 49 80/.6);overflow:hidden}
+#emote-list div:hover{border-color:var(--ice)}
+#emote-list button{border:0;border-radius:0;background:none;min-height:46px}
+#emote-list button:hover{background:var(--fill)}
+#emote-list button:focus-visible{outline-offset:-3px}
+#emote-list .play{flex:1;min-width:0;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#emote-list .star{flex:none;width:46px;padding:0;font-size:21px;line-height:1;color:var(--dim)}
+#emote-list .star[aria-pressed=true]{color:#ffd84a}
+#emote-note{min-height:1.4em;color:var(--dim)}
 dialog{border:1px solid var(--edge);box-shadow:0 0 60px rgb(20 150 220/.35);border-radius:14px;background:#071a30;color:var(--ink);padding:28px 32px;width:min(620px,92vw)}
 dialog::backdrop{background:rgb(3 10 12/.78)}
 #models progress{width:100%;height:12px;margin:14px 0 8px;accent-color:#35d6ff}
@@ -139,7 +171,7 @@ dialog h3{margin:18px 0 6px;font-size:17px}
 dialog ul{margin:0;padding-left:20px;line-height:1.5}
 dialog h2{font-size:26px;margin-bottom:12px}
 dialog ol{margin:0 0 18px;padding-left:22px;color:var(--dim);line-height:1.6}
-#phrase,select,#key{display:block;width:100%;font:inherit;color:inherit;height:46px;margin:6px 0 12px;padding:0 14px;border-radius:10px;border:1px solid var(--dim);background:var(--bg)}
+#phrase,select,#key,#emote-search{display:block;width:100%;font:inherit;color:inherit;height:46px;margin:6px 0 12px;padding:0 14px;border-radius:10px;border:1px solid var(--dim);background:var(--bg)}
 .check{display:flex;align-items:center;gap:10px;min-height:32px}
 .check input{width:20px;height:20px;accent-color:var(--ice)}
 #key{flex:1;margin:0}#key-box p{margin:8px 0 14px;font-size:14px}#voice>p{margin-bottom:14px}#voice details{margin:0 0 16px}#voice summary{cursor:pointer;min-height:32px}#phrases{max-height:150px;overflow:auto;margin-top:6px}
@@ -150,3 +182,6 @@ dialog ol{margin:0 0 18px;padding-left:22px;color:var(--dim);line-height:1.6}
 .legal{font-size:14px;margin-top:18px}
 #update{display:flex;align-items:center;gap:14px;margin:0 0 14px}#update button{flex:none;background:var(--fill)}#update button:hover{background:var(--on)}
 #voice,#about{max-height:94vh;overflow-y:auto}
+/* Petites fenêtres : la place va au texte de Nova et au personnage. */
+@media(max-width:1200px){#mic .wave{display:none}#nova{gap:14px}#says{font-size:19px}}
+@media(max-height:820px){.dials svg{width:104px;height:92px}.dials strong{font-size:21px;margin-top:-11px}}

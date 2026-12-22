@@ -24,6 +24,7 @@
   <main>
     <div class="side" id="left"><section class="panel" id="p-short"><h2>Raccourcis</h2><div id="buttons"></div></section></div>
     <section class="panel" id="picture">
+      <div id="zone" role="status" aria-live="off"><p id="zone-main"></p><div id="zone-trip" hidden><span id="trip-to"></span><div><strong id="trip-time"></strong><strong id="trip-far"></strong></div></div><ul id="zone-more"></ul></div>
     <svg id="ship-art" class="holo" viewBox="40 10 560 470" role="img" aria-label="Boucliers autour du vaisseau">
       <defs><linearGradient id="holo-s" x1="0" y1="0" x2="0" y2="1"><stop class="tint" offset="0" stop-opacity=".62"/><stop class="tint" offset="1" stop-opacity=".3"/></linearGradient>
         <pattern id="scan-s" width="6" height="5" patternUnits="userSpaceOnUse"><path d="M0 1h6" stroke="#9fefff" stroke-opacity=".28"/></pattern>
@@ -56,13 +57,13 @@
       <path class="lines" d="M222 128C232 150 268 150 278 128M250 146V204M228 168h44M230 186h40M206 232C228 242 272 242 294 232M204 250C226 262 274 262 296 250M312 176l13 -5M328 262l13 -5M263 350C270 342 288 342 297 350M264 382C272 390 286 390 294 382M267 448h20M188 176l-13 -5M172 262l-13 -5M237 350C230 342 212 342 203 350M236 382C228 390 214 390 206 382M233 448h-20"/>
       <g class="joints"><circle cx="250" cy="112" r="4.2"/><circle cx="308" cy="138" r="4.2"/><circle cx="192" cy="138" r="4.2"/><circle cx="329" cy="222" r="4.2"/><circle cx="171" cy="222" r="4.2"/><circle cx="340" cy="272" r="4.2"/><circle cx="160" cy="272" r="4.2"/><circle cx="274" cy="284" r="4.2"/><circle cx="226" cy="284" r="4.2"/><circle cx="279" cy="366" r="4.2"/><circle cx="221" cy="366" r="4.2"/><circle cx="275" cy="460" r="4.2"/><circle cx="225" cy="460" r="4.2"/></g>
     </svg></div><div class="dials" id="dials-r"></div></div>
+      <div id="vitals"></div>
       <i id="sweep" aria-hidden="true"></i>
       <h1 id="title">Nova</h1><p id="subtitle"></p>
       <img id="community" src="logos/communaute.png" alt="Star Citizen, Made by the Community" width="72" height="72">
       <p id="marks" lang="en">Star Citizen®, Roberts Space Industries® and Cloud Imperium® are registered trademarks of Cloud Imperium Rights LLC</p>
     </section>
     <div class="side" id="right">
-      <section class="panel" id="p-trip" hidden><h2>Voyage quantum</h2><h3 id="trip-to"></h3><div class="facts" id="trip"></div></section>
       <section class="panel" id="p-flight"><h2>Vol</h2><div class="facts" id="facts"></div><div class="bars" id="tanks"></div></section>
       <section class="panel" id="p-ship"><h2>Vaisseau</h2><div class="row"><span class="dim">Portes</span><strong id="doors"></strong></div><div class="row"><span class="dim">Systèmes</span><strong id="systems"></strong></div><div class="row"><span class="dim">Pannes</span><strong id="faults"></strong></div><div class="row" id="assists-row"><span class="dim">Aides coupées</span><strong id="assists"></strong></div></section>
       <section class="panel" id="p-arms"><h2>Armement <span id="group"></span></h2><div class="rows" id="arms"></div><div class="rows" id="fight"></div></section>
@@ -74,7 +75,6 @@
         <div id="c-steps" aria-hidden="true"></div>
         <div class="row"><span class="dim" id="c-count"></span><strong id="c-time"></strong></div>
       </section>
-      <section class="panel" id="p-you"><h2>Toi</h2><div class="bars" id="gauges"></div></section>
     </div>
   </main>
 
@@ -108,6 +108,13 @@
     <p class="dim legal">Les données du jeu restent sur ce PC. Projet non officiel et indépendant, ni approuvé ni pris en charge par Roberts Space Industries ou Cloud Imperium Games.</p>
   </form>
 </dialog>
+<dialog id="emotes" aria-labelledby="emotes-title">
+  <h2 id="emotes-title">Emotes</h2>
+  <input id="emote-search" type="search" placeholder="Chercher une emote" aria-label="Chercher une emote" autocomplete="off" spellcheck="false">
+  <div id="emote-list"></div>
+  <p id="emote-note" role="status"></p>
+  <div class="actions"><button type="button" id="emotes-close">Fermer</button></div>
+</dialog>
 <dialog id="models" aria-labelledby="models-title">
   <h2 id="models-title">Bienvenue à bord</h2>
   <p class="dim"><span id="models-why">Nova doit télécharger sa voix, une seule fois. Ensuite, tout se passe sur ton PC, sans Internet.</span></p>
@@ -122,7 +129,8 @@
   <p class="dim">Projet non officiel et indépendant, ni approuvé ni pris en charge par Roberts Space Industries ou Cloud Imperium Games.</p>
   <h3>Ta vie privée</h3>
   <ul class="dim">
-    <li>Les données du jeu, ta voix et tes discussions restent sur ton PC. Elles ne sont pas enregistrées.</li>
+    <li>Les données du jeu et ta voix restent sur ton PC. Le son du micro n'est jamais enregistré.</li>
+    <li>Nova écrit sur ton PC, dans de simples fichiers texte, tes souvenirs, vos 50 derniers échanges et un journal de 1 000 lignes : ce qu'elle a entendu, compris et répondu, et les alertes. Tu peux les lire et les effacer dans Réglages.</li>
     <li>Le micro n'est ouvert que pendant que tu maintiens le bouton.</li>
     <li>Ta phrase secrète et ta clé ElevenLabs sont gardées dans le coffre de Windows, seulement si tu les enregistres.</li>
     <li>Nova va sur Internet pour télécharger ses modèles une fois (Hugging Face), pour chercher une mise à jour sur GitHub quand tu cliques sur le bouton et, si tu choisis ElevenLabs, pour envoyer des phrases fixes sans donnée du jeu.</li>
@@ -138,8 +146,9 @@
 <dialog id="voice" aria-labelledby="voice-title">
   <h2 id="voice-title">Réglages</h2>
   <p class="dim">Maintiens le bouton, dis un ordre court comme « sors le train », puis relâche. Pour discuter librement, allume « Discussion » : elle demande 3 Go de mémoire libre et peut ralentir le jeu.</p>
-  <label for="bind">Raccourci pour parler</label>
-  <div class="actions"><button type="button" id="bind">Choisir un bouton</button><button type="button" id="unbind">Effacer</button></div>
+  <h3>Boutons pour parler</h3>
+  <ul id="binds"></ul>
+  <div class="actions"><button type="button" id="bind">Ajouter un bouton</button></div>
   <p class="dim" id="bind-text" aria-live="polite"></p>
   <label for="engine">Voix de Nova</label>
   <select id="engine">
@@ -157,6 +166,11 @@
   <div id="voice-box"><label for="voice-list">Voix</label><select id="voice-list"></select></div>
   <label class="check"><input id="alerts" type="checkbox"> Lire les alertes urgentes à voix haute</label>
   <p id="voice-error" role="alert"></p>
+  <h3>Mémoire et journal</h3>
+  <p class="dim">Avec Discussion, dis « Retiens que… » : Nova garde jusqu'à 50 souvenirs et vos 50 derniers échanges. Le journal note ce qu'elle entend, comprend et répond. Tout reste sur ton PC.</p>
+  <div class="actions"><button type="button" id="open-memoire">Ouvrir la mémoire</button><button type="button" class="wipe" id="wipe-memoire">Tout effacer</button></div>
+  <div class="actions"><button type="button" id="open-journal">Ouvrir le journal</button><button type="button" class="wipe" id="wipe-journal">Effacer le journal</button></div>
+  <p class="dim" id="keep-text" role="status"></p>
   <div id="update"><button type="button" id="update-go">Chercher une mise à jour</button><p class="dim" id="update-text" aria-live="polite">Nova prend la nouvelle version sur GitHub, seulement quand tu cliques.</p></div>
   <p class="dim" id="delay" hidden></p>
   <details><summary>Ce que tu peux dire</summary><p id="phrases" class="dim"></p></details>

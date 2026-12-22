@@ -24,7 +24,7 @@ use windows::{
             AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM,
             AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, WAVEFORMATEX, WAVE_FORMAT_PCM,
         },
-        System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_MULTITHREADED, STGM_READ},
+        System::Com::{CoCreateInstance, CoInitializeEx, CoTaskMemFree, CLSCTX_ALL, COINIT_MULTITHREADED, STGM_READ},
     },
 };
 
@@ -45,7 +45,7 @@ pub enum Ear {
     /// Bouton relâché. Le texte explique pourquoi rien n'a été entendu.
     Closed(Option<String>),
     /// Autre chose qu'une phrase sûre : le son (WAV, en mémoire) et la phrase la plus proche.
-    Speech(Vec<u8>, Option<Heard>),
+    Speech(Vec<u8>, Option<Heard>, Instant),
 }
 
 type Notify = Arc<dyn Fn(Ear) + Send + Sync>;
@@ -54,9 +54,10 @@ type Guess = Arc<Mutex<Option<Heard>>>;
 pub struct Mic(Sender<bool>);
 
 impl Mic {
-    pub fn new(notify: impl Fn(Ear) + Send + Sync + 'static) -> Self {
+    /// `whisper` dit si l'écoute fine est allumée : elle peut alors remplacer celle de Windows.
+    pub fn new(whisper: fn() -> bool, notify: impl Fn(Ear) + Send + Sync + 'static) -> Self {
         let (tx, rx) = channel();
-        std::thread::spawn(move || run(rx, Arc::new(notify)));
+        std::thread::spawn(move || run(rx, whisper, Arc::new(notify)));
         Self(tx)
     }
 
@@ -71,13 +72,37 @@ const TAIL: Duration = Duration::from_millis(300);
 const SHORT: Duration = Duration::from_millis(500);
 const SILENCE: f32 = 0.004;
 
-fn run(rx: Receiver<bool>, notify: Notify) {
+/// Pourquoi l'écoute de Windows n'a pas démarré.
+enum Trouble {
+    Windows(windows::core::Error),
+    /// Windows a répondu, mais n'a pas pu préparer la liste des phrases.
+    Grammar(SpeechRecognitionResultStatus),
+}
+
+impl From<windows::core::Error> for Trouble {
+    fn from(e: windows::core::Error) -> Self {
+        Self::Windows(e)
+    }
+}
+
+/// Attentes entre deux essais, en millisecondes.
+const RETRIES: [u64; 4] = [0, 150, 400, 900];
+
+/// Deux écoutes ouvertes en même temps se gênent : on ferme l'ancienne avant d'en ouvrir une autre.
+fn close(ear: Option<SpeechRecognizer>) {
+    if let Some(ear) = ear {
+        let _ = ear.Close();
+    }
+}
+
+fn run(rx: Receiver<bool>, whisper: fn() -> bool, notify: Notify) {
     // SAFETY: initialisation COM de ce fil, qui ne sert qu'au micro.
     let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
     let understood = Arc::new(AtomicBool::new(false));
     let ended = Arc::new(AtomicBool::new(false));
     let guess: Guess = Guess::default();
     let mut ear = open(&notify, &understood, &ended, &guess).ok();
+    let mut device = device_id();
     let mut again = false;
     loop {
         if !std::mem::take(&mut again) {
@@ -91,25 +116,44 @@ fn run(rx: Receiver<bool>, notify: Notify) {
         understood.store(false, Ordering::SeqCst);
         ended.store(false, Ordering::SeqCst);
         guess.lock().unwrap().take();
-        let mut started = match &ear {
-            Some(r) => start(r),
-            None => Err(windows::core::Error::empty()),
-        };
-        if started.is_err() {
-            // Le service de Windows a pu redémarrer : on refait tout une fois.
-            started = open(&notify, &understood, &ended, &guess).and_then(|r| {
-                start(&r)?;
-                ear = Some(r);
-                Ok(())
-            });
+        // Un autre micro a été choisi dans Windows : l'ancienne écoute ne vaut plus rien.
+        let current = device_id();
+        if current != device {
+            close(ear.take());
+            device = current;
         }
-        if let Err(e) = started {
-            ear = None;
-            notify(Ear::Closed(Some(explain(&e))));
-            continue;
-        }
-        let Some(recognizer) = &ear else { continue };
         let mut recorder = Recorder::start().ok();
+        let backup = whisper() && recorder.is_some();
+        let mut trouble = None;
+        if ear.as_ref().is_none_or(|r| start(r).is_err()) {
+            // Avec l'écoute fine, un seul nouvel essai suffit : elle prend le relais.
+            for pause in &RETRIES[..if backup { 1 } else { RETRIES.len() }] {
+                close(ear.take());
+                std::thread::sleep(Duration::from_millis(*pause));
+                match open(&notify, &understood, &ended, &guess).and_then(|r| {
+                    let started = start(&r);
+                    ear = Some(r);
+                    Ok(started?)
+                }) {
+                    Ok(()) => {
+                        trouble = None;
+                        break;
+                    }
+                    Err(e) => trouble = Some(e),
+                }
+            }
+        }
+        if let Some(e) = &trouble {
+            close(ear.take());
+            if !backup {
+                notify(Ear::Closed(Some(explain(e))));
+                continue;
+            }
+        }
+        let recognizer = ear.as_ref();
+        if recognizer.is_none() {
+            ended.store(true, Ordering::SeqCst);
+        }
         let (meter, name) = meter().map_or((None, String::new()), |(m, n)| (Some(m), n));
         notify(Ear::Ready);
 
@@ -124,8 +168,10 @@ fn run(rx: Receiver<bool>, notify: Notify) {
             if let Some(r) = &mut recorder {
                 r.read();
             }
-            if release.is_none() && ended.swap(false, Ordering::SeqCst) {
-                let _ = start(recognizer); // Windows a coupé l'écoute pendant l'appui.
+            if let Some(recognizer) = recognizer.filter(|_| release.is_none()) {
+                if ended.swap(false, Ordering::SeqCst) {
+                    let _ = start(recognizer); // Windows a coupé l'écoute pendant l'appui.
+                }
             }
             match rx.recv_timeout(Duration::from_millis(50)) {
                 Ok(false) => release = release.or(Some(Instant::now())),
@@ -134,12 +180,15 @@ fn run(rx: Receiver<bool>, notify: Notify) {
                 Err(RecvTimeoutError::Disconnected) => return,
             }
         }
+        let released = Instant::now();
         let held = since.elapsed() - TAIL;
         let sound = recorder.map(Recorder::finish);
         // Déjà compris, ou aucun son : il n'y a plus rien à analyser.
         let nothing_left = understood.load(Ordering::SeqCst) || (meter.is_some() && peak < SILENCE);
-        if !ended.load(Ordering::SeqCst) {
-            let finished = !nothing_left && stop(recognizer, &rx, &understood, &guess, &mut again);
+        if let Some(recognizer) = recognizer.filter(|_| !ended.load(Ordering::SeqCst)) {
+            // L'écoute fine vérifiera : inutile d'attendre longtemps l'avis de Windows.
+            let patience = Duration::from_millis(if backup { 350 } else { 1500 });
+            let finished = !nothing_left && stop(recognizer, &rx, &understood, &guess, &mut again, patience);
             if !finished {
                 let _ = recognizer.ContinuousRecognitionSession().and_then(|s| s.CancelAsync());
             }
@@ -158,20 +207,30 @@ fn run(rx: Receiver<bool>, notify: Notify) {
             notify(Ear::Closed(Some(format!("Je n'entends aucun son. Micro utilisé : {name}."))));
         } else {
             notify(Ear::Closed(None));
-            notify(Ear::Speech(sound.unwrap_or_default(), candidate));
+            notify(Ear::Speech(sound.unwrap_or_default(), candidate, released));
         }
         if !ended.load(Ordering::SeqCst) {
-            ear = open(&notify, &understood, &ended, &guess).ok(); // Écoute bloquée : on repart de zéro.
+            close(ear.take()); // Écoute bloquée : on repart de zéro.
+            ear = open(&notify, &understood, &ended, &guess).ok();
         }
     }
 }
 
-fn explain(e: &windows::core::Error) -> String {
-    match e.code().0 as u32 {
-        0x8007_0005 => "Windows bloque le micro. Autorise-le dans Paramètres > Confidentialité > Microphone.".into(),
-        0x8004_5509 => "Active la reconnaissance vocale dans Paramètres > Confidentialité > Voix.".into(),
-        code => format!("La reconnaissance vocale n'a pas démarré (0x{code:08X}). Vérifie ton micro."),
+fn explain(trouble: &Trouble) -> String {
+    use SpeechRecognitionResultStatus as S;
+    if microphone().is_err() {
+        return "Windows ne trouve aucun micro. Branche-le, ou choisis-le dans Paramètres > Système > Son.".into();
     }
+    let detail = match trouble {
+        Trouble::Windows(e) => match e.code().0 as u32 {
+            0x8007_0005 => return "Windows bloque le micro. Autorise-le dans Paramètres > Confidentialité > Microphone.".into(),
+            0x8004_5509 => return "Active la reconnaissance vocale dans Paramètres > Confidentialité > Voix.".into(),
+            code => format!("0x{code:08X}"),
+        },
+        Trouble::Grammar(S::MicrophoneUnavailable) => return "Ton micro est déjà pris par un autre programme. Ferme-le, puis réessaie.".into(),
+        Trouble::Grammar(status) => format!("état {}", status.0),
+    };
+    format!("L'écoute de Windows ne répond pas, ton micro n'y est pour rien ({detail}). Réessaie, ou allume Discussion : j'écouterai sans elle.")
 }
 
 fn start(recognizer: &SpeechRecognizer) -> Result<()> {
@@ -179,12 +238,12 @@ fn start(recognizer: &SpeechRecognizer) -> Result<()> {
 }
 
 /// Laisse Windows finir l'analyse. Renvoie « vrai » si elle s'est terminée d'elle-même.
-fn stop(recognizer: &SpeechRecognizer, rx: &Receiver<bool>, understood: &AtomicBool, guess: &Guess, again: &mut bool) -> bool {
+fn stop(recognizer: &SpeechRecognizer, rx: &Receiver<bool>, understood: &AtomicBool, guess: &Guess, again: &mut bool, patience: Duration) -> bool {
     let Ok(stopping) = recognizer.ContinuousRecognitionSession().and_then(|s| s.StopAsync()) else {
         return false;
     };
     let since = Instant::now();
-    while since.elapsed() < Duration::from_millis(1500) && !understood.load(Ordering::SeqCst) && guess.lock().unwrap().is_none() {
+    while since.elapsed() < patience && !understood.load(Ordering::SeqCst) && guess.lock().unwrap().is_none() {
         if stopping.Status().is_ok_and(|s| s != windows_future::AsyncStatus::Started) {
             // Le résultat peut arriver juste après l'arrêt.
             std::thread::sleep(Duration::from_millis(100));
@@ -207,6 +266,17 @@ fn meter() -> Result<(IAudioMeterInformation, String)> {
         let device = microphone()?;
         let name = device.OpenPropertyStore(STGM_READ)?.GetValue(&PKEY_Device_FriendlyName)?.to_string();
         Ok((device.Activate(CLSCTX_ALL, None)?, name))
+    }
+}
+
+/// Le micro choisi dans Windows, pour voir s'il a changé.
+fn device_id() -> Option<String> {
+    // SAFETY: Windows alloue ce texte, rendu juste après la copie.
+    unsafe {
+        let id = microphone().ok()?.GetId().ok()?;
+        let text = id.to_string().ok();
+        CoTaskMemFree(Some(id.0 as *const _));
+        text
     }
 }
 
@@ -308,7 +378,7 @@ pub fn wav_at(samples: &[i16], rate: u32) -> Vec<u8> {
     out
 }
 
-fn open(notify: &Notify, understood: &Arc<AtomicBool>, ended: &Arc<AtomicBool>, guess: &Guess) -> Result<SpeechRecognizer> {
+fn open(notify: &Notify, understood: &Arc<AtomicBool>, ended: &Arc<AtomicBool>, guess: &Guess) -> std::result::Result<SpeechRecognizer, Trouble> {
     let recognizer = SpeechRecognizer::Create(&Language::CreateLanguage(&HSTRING::from("fr-FR"))?)?;
     for command in COMMANDS {
         // « Nova » est facultatif : le bouton suffit à montrer que tu lui parles.
@@ -324,8 +394,10 @@ fn open(notify: &Notify, understood: &Arc<AtomicBool>, ended: &Arc<AtomicBool>, 
         let constraint = SpeechRecognitionListConstraint::CreateWithTag(&list, &HSTRING::from(command.id))?;
         recognizer.Constraints()?.Append(&constraint)?;
     }
-    if recognizer.CompileConstraintsAsync()?.get()?.Status()? != SpeechRecognitionResultStatus::Success {
-        return Err(windows::core::Error::new(windows::core::HRESULT(0x8000_4005u32 as i32), "grammaire"));
+    let status = recognizer.CompileConstraintsAsync()?.get()?.Status()?;
+    if status != SpeechRecognitionResultStatus::Success {
+        close(Some(recognizer));
+        return Err(Trouble::Grammar(status));
     }
     recognizer.Timeouts()?.SetInitialSilenceTimeout(TimeSpan { Duration: HOUR })?;
     let session = recognizer.ContinuousRecognitionSession()?;
@@ -359,4 +431,33 @@ fn open(notify: &Notify, understood: &Arc<AtomicBool>, ended: &Arc<AtomicBool>, 
         },
     ))?;
     Ok(recognizer)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Ouvre le vrai micro par courts instants, sans rien enregistrer : cargo test --release --bin Copilot ecoute_repetee -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn ecoute_repetee() {
+        let (tx, rx) = channel();
+        let mic = Mic::new(|| false, move |ear| match ear {
+            Ear::Ready => drop(tx.send(Ok(()))),
+            Ear::Closed(Some(problem)) if !problem.starts_with("Garde") && !problem.starts_with("Je n'entends") => drop(tx.send(Err(problem))),
+            _ => {}
+        });
+        let mut slowest = Duration::ZERO;
+        for i in 0..25 {
+            let start = Instant::now();
+            mic.hold(true);
+            let answer = rx.recv_timeout(Duration::from_secs(20)).unwrap_or_else(|_| panic!("essai {i} : aucune réponse"));
+            assert!(answer.is_ok(), "essai {i} : {answer:?}");
+            slowest = slowest.max(start.elapsed());
+            std::thread::sleep(Duration::from_millis(60));
+            mic.hold(false);
+            std::thread::sleep(TAIL + Duration::from_millis([30, 150, 700][i % 3]));
+        }
+        println!("25 écoutes ouvertes, la plus lente en {slowest:?}");
+    }
 }

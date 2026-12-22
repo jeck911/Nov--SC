@@ -23,7 +23,8 @@ Copilote vocal gratuit et non officiel, compatible avec Star Citizen (Alpha 5.0)
 
 ## Tes données
 
-- Les données du jeu, ta voix et tes discussions restent sur ton PC et ne sont pas enregistrées.
+- Les données du jeu et ta voix restent sur ton PC. Le son du micro n'est jamais enregistré.
+- Nova écrit sur ton PC, dans des fichiers texte, tes souvenirs, vos 50 derniers échanges et un journal de 1 000 lignes. Tu peux les lire et les effacer dans Réglages.
 - Ta phrase secrète et ta clé ElevenLabs sont gardées dans le coffre de Windows, seulement si tu les enregistres.
 - Nova va sur Internet pour télécharger ses modèles une fois (Hugging Face), pour chercher une mise à jour sur GitHub quand tu cliques sur le bouton, pour les composants Visual C++ s'ils manquent (Microsoft) et, si tu choisis ElevenLabs, pour envoyer des phrases fixes sans donnée du jeu.
 

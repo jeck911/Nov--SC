@@ -15,7 +15,7 @@ Nova affiche les données que Star Citizen met à disposition par sa télémétr
 Nova est gratuite et fournie telle quelle, sans garantie. Son IA et sa voix sont artificielles : elle peut mal comprendre ou se tromper. Elle peut cesser de marcher après une mise à jour du jeu. L'IA utilise environ 3 Go de mémoire de la carte graphique et les modèles environ 3,8 Go de disque.
 
 3. TES DONNÉES
-Les données du jeu, ta voix et tes discussions restent sur ton PC et ne sont pas enregistrées. Le micro n'est ouvert que pendant que tu maintiens le bouton. Ta phrase secrète et ta clé ElevenLabs sont gardées dans le coffre de Windows, seulement si tu les enregistres ; tu peux les effacer dans Nova.
+Les données du jeu et ta voix restent sur ton PC. Le son du micro n'est jamais enregistré. Nova écrit sur ton PC, dans des fichiers texte, tes souvenirs, vos 50 derniers échanges et un journal de 1 000 lignes (ce qu'elle a entendu, compris et répondu, et les alertes) ; tu peux les lire et les effacer dans Réglages. Le micro n'est ouvert que pendant que tu maintiens le bouton. Ta phrase secrète et ta clé ElevenLabs sont gardées dans le coffre de Windows, seulement si tu les enregistres ; tu peux les effacer dans Nova.
 Nova va sur Internet pour :
 - télécharger ses modèles une fois, depuis Hugging Face ;
 - chercher et télécharger une mise à jour sur GitHub, seulement si tu cliques sur le bouton ;

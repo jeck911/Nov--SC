@@ -9,10 +9,16 @@ use copilot_core::{
 };
 use serde_json::{json, Value};
 
-use crate::motors;
+use crate::{memory, motors};
 
-/// Questions et réponses gardées en mémoire, le temps de la session.
+/// Les derniers échanges, relus à chaque question.
 const MEMORY: usize = 12;
+/// On en laisse quelques-uns de plus avant de raccourcir : l'IA garde ainsi ce qu'elle a déjà lu, et répond plus vite.
+const SLACK: usize = 5;
+/// Des échanges plus anciens, relus seulement s'ils parlent de la même chose.
+const RELATED: usize = 3;
+/// Tout doit tenir dans ce que l'IA peut lire d'un coup (4096 unités, soit environ 3 lettres chacune).
+const ROOM: usize = 10_500;
 
 pub const ASLEEP: &str = "Mon IA locale ne répond pas. Vérifie le dossier « moteurs », puis relance-moi.";
 
@@ -38,19 +44,21 @@ fn agent(seconds: u64) -> ureq::Agent {
 
 /// Charge l'IA et Whisper à l'avance, pour répondre plus vite.
 pub fn warm_up() {
-    // Lire le caractère de Nova d'avance rend la première réponse aussi rapide que les autres.
-    let _ = think(json!({ "messages": [{ "role": "system", "content": CHARACTER }, { "role": "user", "content": "Salut" }], "max_tokens": 1 }));
+    // Lire d'avance le caractère de Nova et ses souvenirs rend la première réponse aussi rapide que les autres.
+    let mut request = Chat::resume().request(&View::default(), false, "Salut");
+    request["max_tokens"] = json!(1);
+    let _ = think(request);
 }
 
 /// Mots du jeu donnés à Whisper, pour qu'il écrive « phares » et non « faches ».
 /// Aucun ordre ici : sur un simple bruit, Whisper peut recopier ce texte.
-const WORDS: &str = "Vocabulaire du vaisseau : feux, phares, train d'atterrissage, boucliers, quantum, propulseurs, mobiGlas.";
+const WORDS: &str = "Vocabulaire du vaisseau : SCM, NAV, scan, ping, feux, phares, train d'atterrissage, boucliers, quantum, propulseurs, mobiGlas.";
 
 /// Ce qui a été dit, ou rien si l'on n'entend pas de vraie phrase.
 pub fn transcribe(wav: &[u8]) -> Result<Option<String>, String> {
     const EDGE: &str = "----copilot-nova-7d1f";
     let mut body = Vec::with_capacity(wav.len() + 600);
-    for (name, value) in [("language", "fr"), ("response_format", "json"), ("prompt", WORDS)] {
+    for (name, value) in [("language", "fr"), ("response_format", "json"), ("prompt", WORDS), ("temperature_inc", "0"), ("audio_ctx", &window(wav))] {
         body.extend(format!("--{EDGE}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n").bytes());
     }
     body.extend(
@@ -68,6 +76,12 @@ pub fn transcribe(wav: &[u8]) -> Result<Option<String>, String> {
     Ok(answer["text"].as_str().and_then(real_speech))
 }
 
+/// Whisper analyse toujours 30 secondes. On limite à la durée de la phrase, avec de la marge : c'est bien plus rapide.
+fn window(wav: &[u8]) -> String {
+    let seconds = wav.len().saturating_sub(44) as f32 / 32_000.;
+    ((seconds * 50.) as usize + 200).clamp(512, 1500).to_string()
+}
+
 /// Whisper invente parfois un générique de sous-titres quand il n'y a que du bruit.
 fn real_speech(text: &str) -> Option<String> {
     let text = text.trim();
@@ -80,26 +94,94 @@ fn real_speech(text: &str) -> Option<String> {
 pub struct Chat(VecDeque<(String, String)>);
 
 impl Chat {
+    /// Reprend la discussion là où elle s'était arrêtée.
+    pub fn resume() -> Self {
+        let mut all = memory::home().map(memory::talks).unwrap_or_default();
+        Self(all.split_off(all.len().saturating_sub(MEMORY)).into())
+    }
+
+    pub fn forget(&mut self) {
+        self.0.clear();
+    }
+
     pub fn remember(&mut self, said: &str, reply: &str) {
         self.0.push_back((said.to_owned(), reply.to_owned()));
-        while self.0.len() > MEMORY {
-            self.0.pop_front();
+        if self.0.len() > MEMORY + SLACK {
+            self.0.drain(..self.0.len() - MEMORY);
+        }
+        if let Some(home) = memory::home() {
+            let _ = memory::save_talk(home, said, reply);
         }
     }
 
     pub fn request(&self, view: &View, simulated: bool, said: &str) -> Value {
-        let data = facts(view, simulated);
-        let mut messages = vec![json!({ "role": "system", "content": CHARACTER })];
-        for (said, reply) in &self.0 {
+        let (facts, talks) = memory::home().map(|h| (memory::facts(h), memory::talks(h))).unwrap_or_default();
+        self.compose(view, simulated, said, &facts, &talks)
+    }
+
+    fn compose(&self, view: &View, simulated: bool, said: &str, kept: &[String], talks: &[(String, String)]) -> Value {
+        let mut character = CHARACTER.to_owned();
+        if !kept.is_empty() {
+            character += "\n\nCe que le joueur t'a demandé de retenir, dans ses mots (« je » et « mon » parlent de lui, pas de toi) :";
+            for fact in kept {
+                character += &format!("\n- {fact}");
+            }
+        }
+        let mut question = format!("[Données du moment, visibles par toi seule]\n{}\n", facts(view, simulated));
+        let older = &talks[..talks.len().saturating_sub(self.0.len())];
+        let same = related(older, said);
+        if !same.is_empty() {
+            question += "\n[Extraits de vos anciennes discussions]\n";
+            for (said, reply) in same {
+                question += &format!("Joueur : {said}\nNova : {reply}\n");
+            }
+        }
+        question += &format!("\n[Le joueur te dit]\n{said}");
+        // Les plus anciens échanges laissent la place si tout ne tient pas.
+        let mut room = ROOM.saturating_sub(character.len() + question.len());
+        let mut recent: Vec<_> = self.0.iter().rev().take_while(|(s, r)| {
+            let size = s.len() + r.len() + 40;
+            let fits = size <= room;
+            room = room.saturating_sub(size);
+            fits
+        }).collect();
+        recent.reverse();
+        let mut messages = vec![json!({ "role": "system", "content": character })];
+        for (said, reply) in recent {
             messages.push(json!({ "role": "user", "content": said }));
             messages.push(json!({ "role": "assistant", "content": reply }));
         }
         // Les données juste avant la question : c'est là qu'une petite IA les utilise le mieux.
-        messages.push(json!({ "role": "user", "content": format!("[Données du moment, visibles par toi seule]\n{data}\n\n[Le joueur te dit]\n{said}") }));
+        messages.push(json!({ "role": "user", "content": question }));
         json!({
             "messages": messages, "stream": false, "max_tokens": 120, "temperature": 0.5, "top_k": 20, "top_p": 0.8,
         })
     }
+}
+
+/// Les anciens échanges qui partagent des mots avec la question.
+fn related<'a>(talks: &'a [(String, String)], said: &str) -> Vec<&'a (String, String)> {
+    const COMMON: [&str; 24] = [
+        "avec", "dans", "pour", "plus", "quoi", "comment", "cette", "faire", "fait", "bien", "tout", "tous", "mais", "nova", "quel", "quelle", "etre", "avoir", "encore",
+        "aussi", "parle", "souvien", "rappell", "suis",
+    ];
+    let words = |text: &str| -> Vec<String> {
+        commands::roots(&commands::plain(text)).into_iter().filter(|w| w.len() >= 4 && !COMMON.contains(&w.as_str())).collect()
+    };
+    let asked = words(said);
+    let mut scored: Vec<(usize, usize)> = talks
+        .iter()
+        .enumerate()
+        .map(|(i, (s, r))| {
+            let known = words(&format!("{s} {r}"));
+            (asked.iter().filter(|w| known.contains(w)).count(), i)
+        })
+        .filter(|(score, _)| *score > 0)
+        .collect();
+    scored.sort_by_key(|&(score, i)| std::cmp::Reverse((score, i)));
+    scored.truncate(RELATED);
+    scored.sort_by_key(|&(_, i)| i);
+    scored.into_iter().map(|(_, i)| &talks[i]).collect()
 }
 
 /// Bloquant : à appeler hors du runtime asynchrone.
@@ -175,6 +257,9 @@ fn facts(view: &View, simulated: bool) -> String {
     if let Some(place) = &view.place {
         lines.push(format!("Lieu : {place}"));
     }
+    if let Some(h) = view.heart {
+        lines.push(format!("Rythme cardiaque du joueur : {} battements par minute", h.round()));
+    }
     lines.push(match &view.contract {
         Some(c) => format!("Contrat suivi : « {} » pour {}. {}", c.title, c.giver, commands::answer(Info::Contract, view)),
         None => "Contrat suivi : aucun".into(),
@@ -208,6 +293,45 @@ mod tests {
             chat.remember(&i.to_string(), "ok");
         }
         let request = chat.request(&View::default(), true, "et toi ?");
-        assert_eq!(request["messages"].as_array().unwrap().len(), 2 + MEMORY * 2);
+        let kept = request["messages"].as_array().unwrap().len() / 2 - 1;
+        assert!((MEMORY..=MEMORY + SLACK).contains(&kept), "{kept}");
+    }
+
+    #[test]
+    fn tout_tient_dans_ce_que_l_ia_peut_lire() {
+        let mut chat = Chat::default();
+        for _ in 0..20 {
+            chat.remember(&"question ".repeat(20), &"réponse ".repeat(60));
+        }
+        let kept = vec!["é".repeat(80); memory::FACTS];
+        let request = chat.compose(&View::default(), true, "et toi ?", &kept, &[]);
+        let size: usize = request["messages"].as_array().unwrap().iter().map(|m| m["content"].as_str().unwrap().len()).sum();
+        assert!(size <= ROOM + 200, "{size}");
+    }
+
+    /// Mémoire pleine, avec la vraie IA : cargo test --release memoire_pleine -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn memoire_pleine() {
+        let mut kept: Vec<String> = (0..49).map(|i| format!("j'ai laissé une caisse numéro {i} dans le hangar de la station {}", i * 3)).collect();
+        kept.insert(20, "mon vaisseau préféré est le Meteor".into());
+        let mut chat = Chat::default();
+        for i in 0..12 {
+            chat.remember(&format!("Raconte-moi ta journée numéro {i}, copilote."), "J'ai vérifié les réservoirs, compté les étoiles et révisé la carte de Stanton. Et toi, prêt à repartir ?");
+        }
+        for said in ["C'est quoi mon vaisseau préféré ?", "Tu vas bien ?", "Je t'ai demandé quoi juste avant ?"] {
+            let start = std::time::Instant::now();
+            let reply = think(chat.compose(&View::default(), true, said, &kept, &[]));
+            println!("{said} -> {reply:?} ({:?})", start.elapsed());
+            chat.remember(said, &reply.unwrap());
+        }
+    }
+
+    #[test]
+    fn un_vieux_sujet_revient_quand_on_en_reparle() {
+        let mut talks: Vec<_> = (0..40).map(|i| (format!("blague numéro {i}"), "Ha !".to_owned())).collect();
+        talks[3] = ("J'ai perdu mon Carrack à Pyro".into(), "Aïe, pauvre vaisseau.".into());
+        assert_eq!(related(&talks, "Tu te souviens de mon Carrack ?"), [&talks[3]]);
+        assert!(related(&talks, "Il fait beau").is_empty());
     }
 }

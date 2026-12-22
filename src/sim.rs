@@ -10,13 +10,17 @@ const BUTTONS: [&str; 13] = [
     "v_starmap", "mobiglas", "toggle_flashlight", "toggleEquipHelmet", "v_master_mode_cycle",
 ];
 
+const EMOTES: [&str; 9] = [
+    "emote_agree", "emote_bow", "emote_cheer", "emote_clap", "emote_disagree", "emote_laugh", "emote_point", "emote_sit", "emote_whistle",
+];
+
 /// Les actions que le faux jeu accepte : celles des boutons et celles de la voix.
 pub fn offered() -> Vec<String> {
     let spoken = COMMANDS.iter().flat_map(|c| match c.kind {
         Kind::Act(names) | Kind::Risky(names) => names,
         _ => &[],
     });
-    BUTTONS.iter().chain(spoken).map(|a| a.to_string()).collect()
+    BUTTONS.iter().chain(&EMOTES).chain(spoken).map(|a| a.to_string()).collect()
 }
 
 pub struct Sim {
@@ -110,6 +114,8 @@ impl Sim {
                     hunger: gauge(72.0, 100.0),
                     thirst: gauge(if self.aboard { 64.0 } else { 31.0 }, 100.0),
                     gravity: 1.0,
+                    heart_rate: 72.0,
+                    body_temperature: gauge(37.0, 45.0),
                     pressure: 1.0,
                     ..Default::default()
                 }),

@@ -39,7 +39,7 @@ type Learner = oneshot::Sender<Option<Binding>>;
 
 #[derive(Default)]
 struct Shared {
-    binding: Option<Binding>,
+    bindings: Vec<Binding>,
     learner: Option<Learner>,
     changed: bool,
 }
@@ -57,9 +57,10 @@ impl Keys {
         Self(shared)
     }
 
-    pub fn bind(&self, binding: Option<Binding>) {
+    /// N'importe lequel de ces boutons fait parler.
+    pub fn bind(&self, bindings: Vec<Binding>) {
         let mut shared = self.0.lock().unwrap();
-        shared.binding = binding;
+        shared.bindings = bindings;
         shared.changed = true;
     }
 
@@ -309,7 +310,7 @@ fn watch(shared: &Mutex<Shared>, hold: impl Fn(bool)) {
             ignored = down.clone();
         }
         let now = !learning
-            && state.binding.as_ref().is_some_and(|b| down.iter().any(|i| same(b, i) && !ignored.contains(i)));
+            && state.bindings.iter().any(|b| down.iter().any(|i| same(b, i) && !ignored.contains(i)));
         drop(state);
         if now != held {
             held = now;

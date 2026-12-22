@@ -3,6 +3,7 @@
 mod brain;
 mod keys;
 mod listen;
+mod memory;
 mod motors;
 mod setup;
 mod speak;
@@ -13,16 +14,17 @@ use std::{
     collections::HashMap,
     sync::{
         atomic::{AtomicBool, AtomicU64, Ordering},
-        Arc, Mutex,
+        Arc, LazyLock, Mutex,
     },
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use copilot_core::{
     actions,
-    commands::{self, Kind, COMMANDS},
+    commands::{self, Kind, Near, COMMANDS},
     sim::{self, Sim},
     view::{self, View},
+    watch::Watch,
 };
 use keys::{Binding, Keys};
 use listen::{Ear, Heard, Mic};
@@ -48,6 +50,11 @@ enum Mode {
 const SIM_ON_FOOT: &str = "Simulation : tu es à pied. Clique sur « Monter, descendre ».";
 
 struct App(Mutex<Mode>);
+
+/// Attend qu'un problème dure avant de l'annoncer.
+static WATCH: LazyLock<Mutex<Watch>> = LazyLock::new(Mutex::default);
+/// Le joueur a effacé la mémoire : la discussion en cours l'oublie aussi.
+static FORGET: AtomicBool = AtomicBool::new(false);
 
 /// La discussion libre (Whisper et l'IA) prend plusieurs Go : elle reste éteinte tant que le joueur ne l'allume pas.
 static CHAT: AtomicBool = AtomicBool::new(false);
@@ -92,6 +99,12 @@ fn offered(rx: &Receivers) -> Vec<String> {
 
 impl Mode {
     fn snapshot(&mut self) -> Snapshot {
+        let mut now = self.read();
+        WATCH.lock().unwrap().settle(&mut now.view, now_ms() as u64);
+        now
+    }
+
+    fn read(&mut self) -> Snapshot {
         let now = now_ms();
         match self {
             Mode::Idle => Snapshot { link: "idle", view: view::build(None, None, &[], now) },
@@ -122,6 +135,7 @@ impl Mode {
 
     /// Remplace le mode et arrête l'ancienne connexion. Vrai si le jeu avait refusé la phrase.
     fn replace(&mut self, next: Mode) -> bool {
+        *WATCH.lock().unwrap() = Watch::default();
         match std::mem::replace(self, next) {
             Mode::Game { task, rx, .. } => {
                 task.abort();
@@ -214,9 +228,9 @@ fn sim_board(app: State<'_, App>) {
 }
 
 /// Envoie une action choisie par le joueur, au clic ou à la voix. `pick` la trouve dans la liste du jeu.
-async fn send(
+async fn send<A: AsRef<str>>(
     app: &App,
-    pick: impl Fn(Option<&sc_telemetry_proto::v1::TelemetryStreamResponse>, &[String]) -> Option<&'static str>,
+    pick: impl Fn(Option<&sc_telemetry_proto::v1::TelemetryStreamResponse>, &[String]) -> Option<A>,
 ) -> Result<&'static str, &'static str> {
     let (link, action) = {
         let mut mode = app.0.lock().unwrap();
@@ -225,10 +239,10 @@ async fn send(
             Mode::Sim(sim) => {
                 let frame = sim.frame(now_ms());
                 let action = pick(Some(&frame), &sim::offered()).ok_or(commands::MISSING)?;
-                let done = actions::explain(sim.trigger(action));
+                let done = actions::explain(sim.trigger(action.as_ref()));
                 let aboard = sim.aboard;
                 let view = mode.snapshot().view;
-                return done.map_err(|e| match actions::precise(e, action, &view) {
+                return done.map_err(|e| match actions::precise(e, action.as_ref(), &view) {
                     actions::NOT_PILOTING if !aboard => SIM_ON_FOOT,
                     reply => reply,
                 });
@@ -240,25 +254,58 @@ async fn send(
             }
         }
     };
-    let status = sc_telemetry_client::trigger_game_action(&link, action, None)
+    let status = sc_telemetry_client::trigger_game_action(&link, action.as_ref(), None)
         .await
         .map_err(|_| commands::NO_ANSWER)?;
     actions::explain(status).map_err(|e| {
         let view = app.0.lock().unwrap().snapshot().view;
-        actions::precise(e, action, &view)
+        actions::precise(e, action.as_ref(), &view)
     })
+}
+
+fn outcome(done: Result<&'static str, &'static str>) -> String {
+    done.map_or_else(|e| format!("refusé, {e}"), |_| "accepté".into())
 }
 
 #[tauri::command]
 async fn press(app: State<'_, App>, id: String) -> Result<&'static str, String> {
-    send(&app, |frame, offered| actions::resolve(&id, frame, offered)).await.map_err(Into::into)
+    let done = send(&app, |frame, offered| actions::resolve(&id, frame, offered)).await;
+    memory::log(&format!("Bouton : {id} · Jeu : {}", outcome(done)));
+    done.map_err(Into::into)
 }
 
-/// Une conversation : une action risquée attend un accord.
+#[tauri::command]
+fn emotes(app: State<'_, App>) -> Vec<String> {
+    match &*app.0.lock().unwrap() {
+        Mode::Idle => Vec::new(),
+        Mode::Sim(_) => actions::emotes(&sim::offered()),
+        Mode::Game { rx, .. } => actions::emotes(&offered(rx)),
+    }
+}
+
+/// Seule une emote annoncée par le jeu peut partir d'ici.
+#[tauri::command]
+async fn emote(app: State<'_, App>, name: String) -> Result<&'static str, String> {
+    let done = send(&app, |_, offered| actions::emotes(offered).into_iter().find(|e| *e == name)).await;
+    memory::log(&format!("Bouton : {name} · Jeu : {}", outcome(done)));
+    done.map_err(Into::into)
+}
+
+/// Ce qui attend un « oui » ou un « confirme ».
+#[derive(Clone, Copy, PartialEq)]
+enum Wait {
+    /// Une action risquée.
+    Agree,
+    /// Un ordre mal entendu : est-ce bien celui-là ?
+    Meant,
+}
+
 #[derive(Default)]
 struct Talk {
-    pending: Option<(&'static commands::Command, Instant)>,
+    pending: Option<(&'static commands::Command, Instant, Wait)>,
     chat: brain::Chat,
+    /// Les étapes de la réponse, pour le journal.
+    trace: Vec<String>,
 }
 
 async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
@@ -266,92 +313,206 @@ async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T, String> + 
 }
 
 const PATIENCE: Duration = Duration::from_secs(20);
+/// Le temps laissé au vaisseau pour changer de mode de vol.
+const SWITCH: Duration = Duration::from_secs(3);
+
+fn seconds(since: Instant) -> String {
+    format!("{:.1} s", since.elapsed().as_secs_f32()).replace('.', ",")
+}
 
 impl Talk {
     /// Répond à un son : une commande si c'en est une, sinon la discussion.
     async fn listen(&mut self, app: &App, wav: Vec<u8>, guess: Option<Heard>) -> Spoken {
-        let failed = |heard: String, reply: String| Spoken { heard, reply, mood: "clin" };
         // Sans la discussion, l'ordre part tout de suite avec ce que Windows a compris.
         if !CHAT.load(Ordering::SeqCst) {
             return match guess {
                 Some(heard) => self.reply(app, heard).await,
-                None => failed(String::new(), NOT_HEARD.into()),
+                None => {
+                    self.trace.push("Compris : rien".into());
+                    failed(String::new(), NOT_HEARD.into())
+                }
             };
         }
-        let text = match blocking(move || brain::transcribe(&wav)).await {
-            Ok(Some(text)) => text,
-            Ok(None) => return failed(String::new(), "Je n'ai pas bien entendu. Tu peux répéter ?".into()),
+        let start = Instant::now();
+        let text = blocking(move || brain::transcribe(&wav)).await;
+        self.trace.push(format!("Écoute : {}", seconds(start)));
+        match text {
+            Ok(Some(text)) => self.answer(app, text, guess).await,
+            Ok(None) => failed(String::new(), "Je n'ai pas bien entendu. Tu peux répéter ?".into()),
             // Sans Whisper, la reconnaissance de Windows suffit pour les commandes.
             Err(e) => match guess {
-                Some(heard) => return self.reply(app, heard).await,
-                None => return failed(String::new(), e),
+                Some(heard) => self.reply(app, heard).await,
+                None => failed(String::new(), e),
             },
-        };
-        if let Some(command) = commands::spoken(&text) {
+        }
+    }
+
+    /// Une phrase écrite : souvenir, ordre, puis discussion. `guess` est l'avis de Windows.
+    async fn answer(&mut self, app: &App, text: String, guess: Option<Heard>) -> Spoken {
+        if let Some(fact) = commands::to_remember(&text) {
+            let reply = remember(&fact);
+            self.trace.push("Compris : à retenir".into());
+            return Spoken { heard: text, reply, mood: "contente" };
+        }
+        let waiting = self.pending.is_some_and(|(_, until, _)| Instant::now() < until);
+        // Un simple « oui » sans rien à confirmer fait partie de la discussion.
+        if let Some(command) = commands::spoken(&text).filter(|c| c.kind != Kind::Confirm || waiting || !commands::plain(&text).ends_with("oui")) {
             return self.reply(app, Heard { id: command.id.into(), text }).await;
         }
+        // Windows et Whisper écoutent chacun de leur côté : s'ils se rejoignent, l'ordre est sûr.
+        let hint = guess.as_ref().and_then(|g| commands::find(&g.id)).filter(|c| matches!(c.kind, Kind::Act(_) | Kind::Risky(_) | Kind::Press(_)));
+        let agree = hint.map_or(0., |c| commands::resembles(&text, c));
+        // Une question mal écrite, mais reconnue par Windows : les vraies données valent mieux qu'une invention.
+        if let Some(question) = guess.as_ref().and_then(|g| commands::find(&g.id)).filter(|c| matches!(c.kind, Kind::Ask(_))) {
+            if commands::resembles(&text.replace('?', ""), question) >= 0.45 {
+                return self.reply(app, Heard { id: question.id.into(), text }).await;
+            }
+        }
+        match commands::near(&text) {
+            Some(Near::Maybe(command)) if hint.is_some_and(|c| c.id == command.id) => return self.reply(app, Heard { id: command.id.into(), text }).await,
+            Some(Near::Sure(command)) => return self.reply(app, Heard { id: command.id.into(), text }).await,
+            Some(Near::Maybe(command)) => return self.ask(command, text),
+            None => {}
+        }
+        // Windows a peut-être reconnu un ordre que Whisper a mal écrit : on demande.
+        if let Some(command) = hint.filter(|_| agree >= 0.45 || commands::unknown_order(&text)) {
+            return self.ask(command, text);
+        }
         if commands::unknown_order(&text) {
+            self.trace.push("Compris : ordre inconnu".into());
             return failed(text, commands::UNKNOWN_ORDER.into());
         }
-        match self.chat(app, &text).await {
+        let start = Instant::now();
+        let reply = self.chat(app, &text).await;
+        self.trace.push(format!("Discussion : {}", seconds(start)));
+        match reply {
             Ok(reply) => Spoken { heard: text, reply, mood: "contente" },
             Err(e) => failed(text, e),
         }
     }
 
+    fn ask(&mut self, command: &'static commands::Command, text: String) -> Spoken {
+        self.pending = Some((command, Instant::now() + PATIENCE, Wait::Meant));
+        self.trace.push(format!("Compris : peut-être « {} »", command.phrases[0]));
+        failed(text, format!("Tu veux dire « {} » ? Réponds oui ou non.", command.phrases[0]))
+    }
+
     /// Exécute une commande reconnue. Aux questions, Nova répond avec les données du jeu, sans IA : c'est immédiat et exact.
     async fn reply(&mut self, app: &App, heard: Heard) -> Spoken {
         let (reply, mood) = self.hear(app, &heard).await.unwrap_or_default();
-        self.chat.remember(&heard.text, &reply);
+        if CHAT.load(Ordering::SeqCst) {
+            self.note(&heard.text, &reply);
+        }
         Spoken { heard: heard.text, reply, mood }
     }
 
+    fn note(&mut self, said: &str, reply: &str) {
+        if FORGET.swap(false, Ordering::SeqCst) {
+            self.chat.forget();
+        }
+        self.chat.remember(said, reply);
+    }
+
     async fn chat(&mut self, app: &App, said: &str) -> Result<String, String> {
+        if FORGET.swap(false, Ordering::SeqCst) {
+            self.chat.forget();
+        }
         let (view, simulated) = {
             let mut mode = app.0.lock().unwrap();
             (mode.snapshot().view, matches!(*mode, Mode::Sim(_)))
         };
         let request = self.chat.request(&view, simulated, said);
         let reply = blocking(move || brain::think(request)).await?;
-        self.chat.remember(said, &reply);
+        self.note(said, &reply);
         Ok(reply)
     }
 
     async fn hear(&mut self, app: &App, heard: &Heard) -> Option<(String, &'static str)> {
         let now = Instant::now();
-        let command = commands::find(&heard.id)?;
-        let pending = self.pending.take().filter(|(_, until)| now < *until);
-        let reply = match command.kind {
+        let mut command = commands::find(&heard.id)?;
+        let pending = self.pending.take().filter(|(_, until, _)| now < *until);
+        self.trace.push(format!("Compris : « {} »", command.phrases[0]));
+        if let (Kind::Confirm, Some((meant, _, wait))) = (command.kind, pending) {
+            if wait == Wait::Agree {
+                return Some(self.act(app, meant).await);
+            }
+            command = meant; // « Oui, c'est bien cet ordre » : une action risquée demandera encore un accord.
+        }
+        Some(match command.kind {
             Kind::Wake => (command.reply.to_owned(), "reflechit"),
             Kind::Cancel => (command.reply.to_owned(), "normal"),
-            Kind::Confirm => match pending {
-                Some((risky, _)) => self.act(app, risky).await,
-                None => (commands::NOTHING.to_owned(), "clin"),
-            },
+            Kind::Confirm => (commands::NOTHING.to_owned(), "clin"),
             Kind::Risky(_) => {
-                self.pending = Some((command, now + PATIENCE));
+                self.pending = Some((command, now + PATIENCE, Wait::Agree));
                 (commands::SURE.to_owned(), "clin")
             }
-            Kind::Act(_) => self.act(app, command).await,
+            Kind::Act(_) | Kind::Press(_) => self.act(app, command).await,
             Kind::Ask(info) => {
                 let view = app.0.lock().unwrap().snapshot().view;
                 (commands::answer(info, &view), "normal")
             }
-        };
-        Some(reply)
+        })
     }
 
-    async fn act(&self, app: &App, command: &'static commands::Command) -> (String, &'static str) {
-        let (Kind::Act(names) | Kind::Risky(names)) = command.kind else {
-            return (String::new(), "normal");
+    async fn act(&mut self, app: &App, command: &'static commands::Command) -> (String, &'static str) {
+        let before = flight_mode(app);
+        // « Déjà fait » vaut mieux qu'un ordre pour rien.
+        let target = match command.id {
+            "nav" => "NAV",
+            "scm" => "SCM",
+            "flight_mode" if before == "NAV" => "SCM",
+            "flight_mode" if !before.is_empty() => "NAV",
+            _ => "",
         };
-        let pick = |_: Option<&_>, offered: &[String]| {
-            names.iter().copied().find(|n| offered.iter().any(|o| o == n))
-        };
-        match send(app, pick).await {
-            Ok(_) => (command.reply.to_owned(), "contente"),
-            Err(e) => (e.to_owned(), "clin"),
+        if !target.is_empty() && before == target {
+            return (format!("Tu es déjà en {}.", if target == "NAV" { "navigation" } else { "mode combat" }), "normal");
         }
+        let done = match command.kind {
+            Kind::Act(names) | Kind::Risky(names) => {
+                send(app, |_, offered| names.iter().copied().find(|n| offered.iter().any(|o| o == n))).await
+            }
+            Kind::Press(id) => send(app, |frame, offered| actions::resolve(id, frame, offered)).await,
+            _ => return (String::new(), "normal"),
+        };
+        self.trace.push(format!("Jeu : {}", outcome(done)));
+        if let Err(e) = done {
+            return (e.to_owned(), "clin");
+        }
+        if target.is_empty() || before.is_empty() {
+            return (command.reply.to_owned(), "contente");
+        }
+        // Nova ne dit que c'est fait que si le vaisseau a vraiment changé de mode.
+        let start = Instant::now();
+        while flight_mode(app) != target {
+            if start.elapsed() > SWITCH {
+                self.trace.push("Vérifié : pas encore changé".into());
+                return (commands::STILL.to_owned(), "clin");
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        self.trace.push(format!("Vérifié : {target} en {}", seconds(start)));
+        let reply = commands::find(if target == "NAV" { "nav" } else { "scm" }).map_or(command.reply, |c| c.reply);
+        (reply.to_owned(), "contente")
+    }
+}
+
+fn failed(heard: String, reply: String) -> Spoken {
+    Spoken { heard, reply, mood: "clin" }
+}
+
+fn flight_mode(app: &App) -> &'static str {
+    app.0.lock().unwrap().read().view.ship.map_or("", |s| s.flight_mode)
+}
+
+fn remember(fact: &str) -> String {
+    use memory::Kept;
+    let Some(home) = memory::home() else { return "Je n'ai pas de dossier pour l'écrire.".into() };
+    match memory::keep(home, fact) {
+        Ok(Kept::Yes) => "C'est noté, je m'en souviendrai.".into(),
+        Ok(Kept::Already) => "Je le savais déjà.".into(),
+        Ok(Kept::Full) => format!("Ma mémoire est pleine, avec {} souvenirs. Ouvre-la dans Réglages pour en retirer.", memory::FACTS),
+        Ok(Kept::TooLong) => "C'est trop long pour moi. Dis-le en une phrase courte ?".into(),
+        Err(_) => "Je n'ai pas réussi à l'écrire.".into(),
     }
 }
 
@@ -362,8 +523,8 @@ fn hold(mic: State<'_, Arc<Mic>>, down: bool) {
 }
 
 #[tauri::command]
-fn bind(keys: State<'_, Keys>, binding: Option<Binding>) {
-    keys.bind(binding);
+fn bind(keys: State<'_, Keys>, bindings: Vec<Binding>) {
+    keys.bind(bindings);
 }
 
 /// Attend le prochain bouton appuyé, au plus 15 secondes.
@@ -382,9 +543,9 @@ struct EarState {
 }
 
 enum Said {
-    Command(Heard),
-    /// Le son, la phrase la plus proche et le numéro de l'appui.
-    Speech(Vec<u8>, Option<Heard>, u64),
+    Command(Heard, Instant),
+    /// Le son, la phrase la plus proche, le numéro de l'appui et l'instant du relâchement.
+    Speech(Vec<u8>, Option<Heard>, u64, Instant),
 }
 
 /// Ouvre les oreilles de Nova et le raccourci.
@@ -394,14 +555,14 @@ fn listen_up(handle: &tauri::AppHandle) {
     // Un nouvel appui remplace la réponse en préparation.
     let turn = Arc::new(AtomicU64::new(0));
     let current = turn.clone();
-    let mic = Arc::new(Mic::new(move |ear| {
+    let mic = Arc::new(Mic::new(|| CHAT.load(Ordering::SeqCst), move |ear| {
         let (step, level, problem) = match ear {
             Ear::Heard(heard) => {
-                let _ = tx.send(Said::Command(heard));
+                let _ = tx.send(Said::Command(heard, Instant::now()));
                 return;
             }
-            Ear::Speech(wav, guess) => {
-                let _ = tx.send(Said::Speech(wav, guess, turn.load(Ordering::SeqCst)));
+            Ear::Speech(wav, guess, released) => {
+                let _ = tx.send(Said::Speech(wav, guess, turn.load(Ordering::SeqCst), released));
                 ("thinking", 0., None)
             }
             Ear::Opening => {
@@ -415,7 +576,12 @@ fn listen_up(handle: &tauri::AppHandle) {
             }
             Ear::Ready => ("ready", 0., None),
             Ear::Level(level) => ("level", level, None),
-            Ear::Closed(problem) => ("closed", 0., problem),
+            Ear::Closed(problem) => {
+                if let Some(p) = &problem {
+                    memory::log(&format!("Micro : {p}"));
+                }
+                ("closed", 0., problem)
+            }
         };
         let _ = ui.emit("ear", EarState { step, level, problem });
     }));
@@ -424,19 +590,25 @@ fn listen_up(handle: &tauri::AppHandle) {
 
     let handle = handle.clone();
     tauri::async_runtime::spawn(async move {
-        let mut talk = Talk::default();
+        let mut talk = Talk { chat: brain::Chat::resume(), ..Talk::default() };
         while let Some(said) = rx.recv().await {
             let app = handle.state::<App>();
+            talk.trace.clear();
             let spoken = match said {
-                Said::Command(heard) => talk.reply(&app, heard).await,
-                Said::Speech(wav, guess, turn) => {
+                Said::Command(heard, at) => (talk.reply(&app, heard).await, at),
+                Said::Speech(wav, guess, turn, at) => {
                     let spoken = talk.listen(&app, wav, guess).await;
                     if turn != current.load(Ordering::SeqCst) {
+                        memory::log(&format!("Entendu : « {} » · Réponse abandonnée, tu as reparlé", spoken.heard));
                         continue;
                     }
-                    spoken
+                    (spoken, at)
                 }
             };
+            let (spoken, at) = spoken;
+            let seconds = format!("{:.1}", at.elapsed().as_secs_f32()).replace('.', ",");
+            let steps: String = talk.trace.iter().map(|t| format!(" · {t}")).collect();
+            memory::log(&format!("Entendu : « {} »{steps} · Réponse : « {} » · {seconds} s", spoken.heard, spoken.reply));
             let _ = handle.emit("spoken", spoken);
         }
     });
@@ -492,7 +664,16 @@ fn has_eleven_key() -> bool {
     eleven_key().is_some()
 }
 
-/// Ouvre l'aide ou les licences. L'interface choisit parmi deux cibles fixes, jamais une adresse libre.
+#[tauri::command]
+fn wipe(what: &str) -> Result<(), String> {
+    memory::wipe(what)?;
+    if what == "memoire" {
+        FORGET.store(true, Ordering::SeqCst);
+    }
+    Ok(())
+}
+
+/// Ouvre l'aide, les licences, la mémoire ou le journal. L'interface choisit parmi des cibles fixes, jamais une adresse libre.
 #[tauri::command]
 fn open(what: &str) -> Result<(), String> {
     let target = match what {
@@ -502,6 +683,8 @@ fn open(what: &str) -> Result<(), String> {
             .and_then(|exe| exe.ancestors().skip(1).take(4).map(|p| p.join("licences")).find(|p| p.is_dir()))
             .ok_or("Le dossier « licences » manque.")?
             .into_os_string(),
+        "memoire" => memory::home().ok_or("Le dossier de Nova manque.")?.into(),
+        "journal" => memory::journal().filter(|p| p.is_file()).ok_or("Le journal est encore vide.")?.into_os_string(),
         _ => return Err("Inconnu.".into()),
     };
     std::process::Command::new("explorer").arg::<std::ffi::OsString>(target).spawn().map(drop).map_err(|e| e.to_string())
@@ -568,10 +751,14 @@ fn main() {
         .manage(App(Mutex::new(Mode::Idle)))
         .manage(Voices::default())
         .invoke_handler(tauri::generate_handler![
-            connect, forget, simulate, sim_board, press, hold, bind, learn, voices, speak,
-            save_eleven_key, has_eleven_key, phrases, models_missing, models_download, discuss, open, update_check, update_install
+            connect, forget, simulate, sim_board, press, emotes, emote, hold, bind, learn, voices, speak,
+            save_eleven_key, has_eleven_key, phrases, models_missing, models_download, discuss, open, wipe, update_check, update_install
         ])
         .setup(|app| {
+            if let Ok(folder) = app.path().app_data_dir() {
+                memory::settle_in(folder);
+            }
+            memory::log(concat!("Nova ", env!("CARGO_PKG_VERSION"), " démarre"));
             listen_up(app.handle());
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
@@ -585,6 +772,10 @@ fn main() {
                     tick.tick().await;
                     let snapshot = state.0.lock().unwrap().snapshot();
                     tts::rest(snapshot.view.piloting);
+                    let fresh = std::mem::take(&mut WATCH.lock().unwrap().fresh);
+                    for (alert, why) in fresh {
+                        memory::log(&format!("Alerte {} : {} (raison : {why})", alert.level, alert.text));
+                    }
                     let _ = handle.emit("snapshot", snapshot);
                 }
             });
@@ -635,6 +826,32 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn le_mode_de_vol_change_vraiment() {
+        let (app, mut talk) = (app(), Talk::default());
+        assert_eq!(talk.answer(&app, "Change le mode de vol.".into(), None).await.reply, "Je passe en navigation.");
+        assert_eq!(flight_mode(&app), "NAV");
+        assert_eq!(talk.answer(&app, "Passe en navigation.".into(), None).await.reply, "Tu es déjà en navigation.");
+        assert_eq!(talk.answer(&app, "Change le mode de vol.".into(), None).await.reply, "Je passe en mode combat.");
+        assert_eq!(flight_mode(&app), "SCM");
+    }
+
+    #[tokio::test]
+    async fn nova_demande_quand_elle_hesite() {
+        let (app, mut talk) = (app(), Talk::default());
+        let guess = || Some(heard("op_scan"));
+        let asked = talk.answer(&app, "Passe au truc des radars bizarres.".into(), guess()).await.reply;
+        assert!(asked.contains("Tu veux dire « mode scan »"), "{asked}");
+        assert_eq!(talk.answer(&app, "Oui.".into(), None).await.reply, "Je passe en mode scan.");
+        // Un ordre risqué mal entendu demande encore un accord.
+        assert_eq!(talk.answer(&app, "Ouvre les bordes.".into(), Some(heard("doors_open"))).await.reply, commands::SURE);
+        talk.answer(&app, "Annule.".into(), None).await;
+        let contract = COMMANDS.iter().find(|c| c.phrases.contains(&"où en est mon contrat")).unwrap();
+        let told = talk.answer(&app, "Ou en aimant contrats.".into(), Some(heard(contract.id))).await;
+        assert_eq!(told.reply, commands::answer(commands::Info::Contract, &app.0.lock().unwrap().read().view));
+        assert_eq!(talk.answer(&app, "Allume tout ce bazar rouge.".into(), None).await.reply, commands::UNKNOWN_ORDER);
+    }
+
+    #[tokio::test]
     async fn sans_discussion_l_ordre_part_sans_attendre() {
         let (app, mut talk) = (app(), Talk::default());
         let start = Instant::now();
@@ -671,6 +888,81 @@ mod tests {
             let heard = start.elapsed();
             let answer = talk.listen(&app, wav, None).await;
             println!("\nDIT     {said}\nENTENDU {text:?} ({heard:?})\nNOVA    {} [{}] ({:?})", answer.reply, answer.mood, start.elapsed() - heard);
+        }
+    }
+
+    /// Un joueur appuie un peu avant de parler : 0,3 s de silence au début.
+    fn calm_start(wav: &[u8]) -> Vec<u8> {
+        let rate = u32::from_le_bytes(wav[24..28].try_into().unwrap());
+        let sound = wav[44..].chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]]));
+        let all: Vec<i16> = std::iter::repeat_n(0, rate as usize * 3 / 10).chain(sound).chain(std::iter::repeat_n(0, rate as usize * 3 / 10)).collect();
+        listen::wav_at(&all, rate)
+    }
+
+    /// Les ordres courts dits par trois voix, avec les vrais moteurs : cargo test --release vrais_ordres -- --ignored --nocapture
+    #[tokio::test]
+    #[ignore]
+    async fn vrais_ordres() {
+        const SAID: [(&str, &str); 14] = [
+            ("Passe en mode scan.", "op_scan"), ("Mode scan.", "op_scan"), ("Active le scanner.", "op_scan"), ("Passe en mode analyse.", "op_scan"),
+            ("Change le mode de vol.", "flight_mode"), ("Passe de SCM à NAV.", "nav"), ("Mets-toi en nav.", "nav"), ("Passe en mode combat.", "scm"),
+            ("Passe aux armes.", "op_guns"), ("Envoie un ping.", "ping"), ("Balaie la zone.", "ping"), ("Éteins les feux.", "lights_off"),
+            ("Sors le train.", "gear_down"), ("Scanne la cible.", "scan"),
+        ];
+        let mut times = Vec::new();
+        let mut good = 0;
+        for voice in ["douce", "vive", "homme"] {
+            for (said, id) in SAID {
+                let wav = speak::say(Engine::Nova, voice, said, None).unwrap();
+                let wav = calm_start(&wav);
+                let start = Instant::now();
+                let text = blocking(move || brain::transcribe(&wav)).await.unwrap().unwrap_or_default();
+                times.push(start.elapsed().as_millis());
+                let found = commands::spoken(&text).map(|c| (c.id, "sûr")).or(match commands::near(&text) {
+                    Some(Near::Sure(c)) => Some((c.id, "à un mot près")),
+                    Some(Near::Maybe(c)) => Some((c.id, "demande")),
+                    None => None,
+                });
+                let ok = found.is_some_and(|(f, _)| f == id);
+                good += usize::from(ok);
+                println!("{} {voice:5} {said:26} -> {text:32} {found:?}", if ok { "OK " } else { "NON" });
+            }
+        }
+        times.remove(0); // Le premier attend le chargement.
+        times.sort();
+        println!("{good} ordres compris sur {}, écoute : {} ms au milieu, {} ms au pire", SAID.len() * 3, times[times.len() / 2], times.last().unwrap());
+    }
+
+    /// Le temps de la voix : cargo test --release temps_de_la_voix -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn temps_de_la_voix() {
+        speak::say(Engine::Nova, "douce", "Bonjour.", None).unwrap();
+        for text in [
+            "Je passe en navigation.",
+            "Tu as 74 % d'hydrogène, ce qui est juste assez pour faire le trajet.",
+            "Tu as 74 % d'hydrogène, ce qui est juste assez pour faire le trajet. Si tu veux aller plus loin, tu vas devoir faire un ravitaillement. Sinon, on peut continuer comme ça, et je te préviens dès que ça baisse trop.",
+        ] {
+            let start = Instant::now();
+            let wav = speak::say(Engine::Nova, "douce", text, None).unwrap();
+            println!("{:>5} ms de calcul pour {:.1} s de parole", start.elapsed().as_millis(), (wav.len() - 44) as f32 / 48_000.);
+        }
+    }
+
+    /// Souffle, silence et clics ne deviennent jamais un ordre : cargo test --release bruits -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn bruits() {
+        let mut seed = 7u32;
+        let mut noise = || { seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223); (seed >> 16) as i16 };
+        for (name, loud) in [("silence", 0), ("souffle", 200), ("bruit", 60), ("fort", 12)] {
+            for tenths in [6, 15, 40] {
+                let sound: Vec<i16> = (0..1600 * tenths).map(|_| if loud == 0 { 0 } else { noise() / loud }).collect();
+                let text = brain::transcribe(&listen::wav_at(&sound, 16_000)).unwrap();
+                println!("{name} {:.1} s -> {text:?}", tenths as f32 / 10.);
+                let order = text.as_deref().is_some_and(|t| commands::spoken(t).is_some() || commands::near(t).is_some());
+                assert!(!order, "{text:?}");
+            }
         }
     }
 }

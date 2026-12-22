@@ -2,7 +2,7 @@
 
 use sc_telemetry_proto::v1::{
     countermeasures::CountermeasureType, vehicle_annunciator::AnnunciatorState, vehicle_door_state::{DoorLockState, DoorOpenState}, ActorOperatorMode, ContractDetails,
-    GameState, Gauge, QuantumTravelState, TelemetryStreamResponse, VehicleAnnunciator, VehicleFlightInstruments, VehicleFlightSettings, WeaponsFrame,
+    GameState, Gauge, QuantumTravelState, TelemetryStreamResponse, VehicleAnnunciator, VehicleFlightInstruments, VehicleFlightSettings, VehicleMasterMode, WeaponsFrame,
 };
 use serde::Serialize;
 
@@ -25,13 +25,22 @@ pub struct View {
     pub oxygen: Option<f32>,
     pub hunger: Option<f32>,
     pub thirst: Option<f32>,
+    /// Battements par minute.
+    pub heart: Option<f32>,
+    /// Température du corps, en degrés.
+    pub body_temp: Option<f32>,
+    /// 0 sobre, 1 légèrement drogué, 2 drogué, 3 overdose.
+    pub drugs: i32,
     pub outside_temp: Option<f32>,
     pub breathable: Option<bool>,
     pub pressure: Option<f32>,
     pub radiation: Option<f32>,
     pub ship: Option<Ship>,
     pub contract: Option<Contract>,
+    /// De la plus grave à la moins grave.
     pub alerts: Vec<Alert>,
+    /// Une information normale, comme les boucliers qui se rechargent.
+    pub note: Option<String>,
     pub ship_buttons: Vec<Button>,
     pub foot_buttons: Vec<Button>,
 }
@@ -45,6 +54,14 @@ pub struct Ship {
     pub shields_on: bool,
     /// Une (bulle), deux (avant, arrière) ou quatre faces (avant, arrière, gauche, droite).
     pub shields: Vec<f32>,
+    /// En navigation et en voyage quantum, le jeu coupe les boucliers : c'est normal.
+    pub shields_rest: bool,
+    /// Ils remontent : ce n'est pas un problème.
+    pub shields_charging: bool,
+    /// Moteurs éteints, le jeu envoie un réservoir d'hydrogène à zéro.
+    pub engines_off: bool,
+    /// « NAV », « SCM », « Furtif », ou vide si le jeu ne le dit pas.
+    pub flight_mode: &'static str,
     pub hydrogen: Option<f32>,
     pub quantum_fuel: Option<f32>,
     pub speed: Option<f32>,
@@ -103,8 +120,15 @@ pub struct Contract {
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
 pub struct Alert {
+    /// « rouge », « orange » ou « jaune ».
+    pub level: &'static str,
+    /// À lire à voix haute.
     pub urgent: bool,
+    pub key: &'static str,
     pub text: String,
+    /// Millisecondes à attendre avant de l'annoncer (voir `watch.rs`).
+    #[serde(skip)]
+    pub wait: u64,
 }
 
 fn ratio(gauge: Option<&Gauge>) -> Option<f32> {
@@ -147,6 +171,9 @@ pub fn build(
         view.hunger = ratio(v.hunger.as_ref());
         view.thirst = ratio(v.thirst.as_ref());
         view.pressure = Some(v.pressure);
+        view.heart = Some(v.heart_rate).filter(|h| *h > 0.);
+        view.body_temp = v.body_temperature.as_ref().map(|g| g.current).filter(|t| *t > 0.);
+        view.drugs = v.intoxication_level;
     }
     if let Some(e) = actor.and_then(|a| a.environment.as_ref()) {
         view.outside_temp = Some(e.external_temperature);
@@ -177,15 +204,27 @@ pub fn build(
         let dials = flight.and_then(|f| f.instruments.as_ref());
         let quantum = s.quantum_travel.as_ref();
         let powered = s.power.as_ref().is_none_or(|p| p.powerplants);
+        let engines = s.power.as_ref().is_none_or(|p| p.powerplants && p.engines);
+        let traveling = quantum.is_some_and(|q| q.state() == QuantumTravelState::Traveling);
+        let flight_mode = s.master_mode.as_ref().map_or("", |m| match m.mode() {
+            VehicleMasterMode::Navigation => "NAV",
+            VehicleMasterMode::Scm => "SCM",
+            VehicleMasterMode::Stealth => "Furtif",
+            VehicleMasterMode::Unspecified => "",
+        });
         view.ship = Some(Ship {
             name: s.name.clone(),
             maker: s.manufacturer.clone(),
             hull: s.health,
             shields_on: s.power.as_ref().is_none_or(|p| p.shield_generators),
             shields: s.shields.as_ref().map(|x| x.faces.clone()).unwrap_or_default(),
-            // Vaisseau éteint, les cadrans tombent à zéro : ce n'est pas un réservoir vide.
-            hydrogen: dials.map(|d| d.hydrogen_fuel).filter(|f| *f > 0. || powered),
-            quantum_fuel: dials.and_then(|d| d.quantum_fuel).filter(|f| *f > 0. || powered),
+            shields_rest: flight_mode == "NAV" || traveling,
+            shields_charging: false,
+            engines_off: !engines,
+            flight_mode,
+            // Moteurs éteints, les cadrans tombent à zéro : ce n'est pas un réservoir vide.
+            hydrogen: dials.map(|d| d.hydrogen_fuel).filter(|f| *f > 0. || engines),
+            quantum_fuel: dials.and_then(|d| d.quantum_fuel).filter(|f| *f > 0. || engines),
             speed: dials.map(|d| d.speed),
             altitude: dials.and_then(altitude),
             decoys: frame.weapons.as_ref().and_then(|w| charges(w, CountermeasureType::Decoy)),
@@ -214,7 +253,7 @@ pub fn build(
                 .map(|d| d.display_name.clone()),
             eta: quantum.and_then(|q| q.eta_seconds),
             distance: quantum.and_then(|q| q.remaining_distance_m),
-            traveling: quantum.is_some_and(|q| q.state() == QuantumTravelState::Traveling),
+            traveling,
         });
     }
     view.alerts = alerts(frame, &view);
@@ -236,13 +275,51 @@ fn arms(weapons: &WeaponsFrame) -> Vec<Arm> {
     let grouped = weapons.weapons.iter().any(|w| w.contained_in_preset);
     let mut out: Vec<Arm> = Vec::new();
     for w in weapons.weapons.iter().filter(|w| w.contained_in_preset || !grouped) {
-        let ready = usize::from(w.ready_to_fire);
-        match out.iter_mut().find(|a| a.name == w.name) {
+        let (name, ready) = (arm_name(&w.name), usize::from(w.ready_to_fire));
+        match out.iter_mut().find(|a| a.name == name) {
             Some(arm) => (arm.count, arm.ready) = (arm.count + 1, arm.ready + ready),
-            None => out.push(Arm { name: w.name.clone(), count: 1, ready }),
+            None => out.push(Arm { name, count: 1, ready }),
         }
     }
     out
+}
+
+/// Le jeu envoie parfois un nom interne, comme « KRON_LaserCannon_S3_1014585 » : on le rend lisible.
+pub fn arm_name(raw: &str) -> String {
+    if !raw.contains('_') {
+        return raw.to_owned();
+    }
+    let parts: Vec<&str> = raw.split('_').filter(|p| !p.is_empty()).collect();
+    let size = parts.iter().find_map(|p| p.strip_prefix('S').filter(|n| !n.is_empty() && n.len() < 3 && n.bytes().all(|b| b.is_ascii_digit())));
+    const FAMILIES: [(&str, &str); 7] = [
+        ("Laser", "laser"), ("Ballistic", "balistique"), ("Distortion", "à distorsion"), ("Neutron", "à neutrons"),
+        ("Plasma", "à plasma"), ("Tachyon", "à tachyons"), ("Electron", "à électrons"),
+    ];
+    const SHAPES: [(&str, &str); 7] = [
+        ("Cannon", "Canon"), ("Repeater", "Répéteur"), ("Gatling", "Gatling"), ("Scatter", "Canon à dispersion"), ("MassDriver", "Canon électromagnétique"),
+        ("Rocket", "Lance-roquettes"), ("Missile", "Lance-missiles"),
+    ];
+    let known = parts.iter().find_map(|p| {
+        let shape = SHAPES.iter().find(|(s, _)| p.contains(s))?.1;
+        let family = FAMILIES.iter().find(|(f, _)| p.contains(f)).map_or(String::new(), |(_, name)| format!(" {name}"));
+        Some(format!("{shape}{family}"))
+    });
+    // Type inconnu : les mots du jeu, sans la marque, la taille ni le numéro.
+    let name = known.unwrap_or_else(|| {
+        let mut words = String::new();
+        for part in parts.iter().skip(1).filter(|p| !p.bytes().any(|b| b.is_ascii_digit())) {
+            for c in part.chars() {
+                if c.is_uppercase() && words.ends_with(|b: char| b.is_lowercase()) {
+                    words.push(' ');
+                }
+                words.push(c);
+            }
+            words.push(' ');
+        }
+        let words = words.split_whitespace().collect::<Vec<_>>().join(" ");
+        if words.is_empty() { "Arme".into() } else { words }
+    });
+    size.map_or(name.clone(), |n| format!("{name}, taille {n}"))
 }
 
 fn mode(mode: ActorOperatorMode) -> &'static str {
@@ -312,9 +389,16 @@ pub fn down(was: Option<f32>, frame: &TelemetryStreamResponse) -> Option<f32> {
     low
 }
 
+const RED: &str = "rouge";
+const ORANGE: &str = "orange";
+const YELLOW: &str = "jaune";
+const SHIELDS: [&str; 4] = ["bouclier-0", "bouclier-1", "bouclier-2", "bouclier-3"];
+
+/// Tout ce qui sort de l'ordinaire à cet instant. `Watch` décide ensuite de ce qui mérite d'être annoncé.
 fn alerts(frame: &TelemetryStreamResponse, view: &View) -> Vec<Alert> {
     let mut out = Vec::new();
-    let mut add = |urgent, text: String| out.push(Alert { urgent, text });
+    // Rouge et orange se lisent à voix haute, sauf mention contraire.
+    let mut add = |level: &'static str, key, wait, text: String| out.push(Alert { level, urgent: level != YELLOW, key, text, wait });
     let pct = |r: f32| format!("{} %", (r * 100.0).round());
 
     let state = frame.vehicle.as_ref().and_then(|v| v.state.as_ref());
@@ -327,36 +411,37 @@ fn alerts(frame: &TelemetryStreamResponse, view: &View) -> Vec<Alert> {
             )
         });
     if missile {
-        add(true, "Attention, un missile arrive !".into());
-    }
-    // Les pannes ne s'affichent que quand elles arrivent.
-    let running = state.and_then(|s| s.power.as_ref()).is_some_and(|p| p.powerplants);
-    if let Some(a) = state.filter(|_| running).and_then(|s| s.annunciators.as_ref()) {
-        for (light, name) in [
-            (a.pwr(), "l'alimentation est"), (a.wpn(), "les armes sont"), (a.thr(), "les propulseurs sont"), (a.shld(), "le bouclier est"),
-            (a.cool(), "le refroidissement est"), (a.qdrv(), "le moteur quantum est"), (a.radr(), "le radar est"),
-        ] {
-            if matches!(light, AnnunciatorState::MajorFlashing | AnnunciatorState::MajorOn) {
-                add(false, format!("Attention, {name} en panne."));
-            }
-        }
+        add(RED, "missile", 0, "Attention, un missile arrive !".into());
     }
     if let Some(o) = view.oxygen.filter(|o| *o < 0.3) {
-        add(true, format!("Oxygène à {}.", pct(o)));
+        add(if o < 0.15 { RED } else { ORANGE }, "oxygene", if o < 0.15 { 0 } else { 2000 }, format!("Oxygène à {}.", pct(o)));
     }
     if let Some(h) = view.health.filter(|h| *h < 0.5) {
-        add(true, format!("Santé à {}. Soigne-toi.", pct(h)));
+        add(if h < 0.25 { RED } else { ORANGE }, "sante", if h < 0.25 { 0 } else { 1000 }, format!("Santé à {}. Soigne-toi.", pct(h)));
+    }
+    match view.drugs {
+        d if d >= 3 => add(RED, "drogue", 0, "Attention, tu fais une overdose !".into()),
+        2 => add(ORANGE, "drogue", 3000, "Tu es drogué.".into()),
+        1 => add(YELLOW, "drogue", 3000, "Tu es légèrement drogué.".into()),
+        _ => {}
     }
     if let Some(ship) = &view.ship {
         if let Some(h) = ship.hull.filter(|h| *h < 0.5) {
-            add(true, format!("La coque est à {}.", pct(h)));
+            add(if h < 0.25 { RED } else { ORANGE }, "coque", if h < 0.25 { 0 } else { 1000 }, format!("La coque est à {}.", pct(h)));
         }
-        let shields_off = state
-            .and_then(|s| s.power.as_ref())
-            .is_some_and(|p| !p.shield_generators);
-        if !ship.shields.is_empty() && shields_off {
+        // Au démarrage, les voyants s'allument un instant : on attend qu'une panne dure.
+        let list = ship.faults.as_deref().unwrap_or_default();
+        for (major, level, key, title) in [(true, RED, "panne", "En panne"), (false, YELLOW, "panne-legere", "Panne légère")] {
+            let names: Vec<_> = list.iter().filter(|f| f.major == major).map(|f| f.name.to_lowercase()).collect();
+            if !names.is_empty() {
+                add(level, key, 4000, format!("{title} : {}.", names.join(", ")));
+            }
+        }
+        if ship.shields_rest || ship.shields.is_empty() {
+            // Coupés par le jeu, ou vaisseau sans bouclier.
+        } else if !ship.shields_on {
             if !ship.landed {
-                add(false, "Attention, ton bouclier est éteint.".into());
+                add(ORANGE, "bouclier-eteint", 4000, "Attention, ton bouclier est éteint.".into());
             }
         } else {
             let names: &[&str] = match ship.shields.len() {
@@ -364,28 +449,28 @@ fn alerts(frame: &TelemetryStreamResponse, view: &View) -> Vec<Alert> {
                 2 => &["Le bouclier avant", "Le bouclier arrière"],
                 _ => &["Le bouclier avant", "Le bouclier arrière", "Le bouclier gauche", "Le bouclier droit"],
             };
-            for (name, level) in names.iter().zip(&ship.shields) {
+            for ((name, level), key) in names.iter().zip(&ship.shields).zip(SHIELDS) {
                 if *level < 0.5 {
-                    add(*level < 0.25, format!("{name} est à {}.", pct(*level)));
+                    add(if *level < 0.25 { RED } else { ORANGE }, key, 0, format!("{name} est à {}.", pct(*level)));
                 }
             }
         }
         if let Some(f) = ship.hydrogen.filter(|f| *f < 0.2) {
-            add(f < 0.1, format!("Hydrogène à {}. Pense à ravitailler.", pct(f)));
+            add(if f < 0.1 { ORANGE } else { YELLOW }, "hydrogene", 5000, format!("Hydrogène à {}. Pense à ravitailler.", pct(f)));
         }
         if let Some(f) = ship.quantum_fuel.filter(|f| *f < 0.2) {
-            add(false, format!("Il reste {} de carburant quantum.", pct(f)));
+            add(YELLOW, "quantum", 5000, format!("Il reste {} de carburant quantum.", pct(f)));
         }
     }
     if let Some(t) = view.thirst.filter(|t| *t < 0.35) {
-        add(false, format!("Hydratation à {}. Pense à boire.", pct(t)));
+        add(YELLOW, "soif", 3000, format!("Hydratation à {}. Pense à boire.", pct(t)));
     }
     if let Some(h) = view.hunger.filter(|h| *h < 0.35) {
-        add(false, format!("Ta nutrition est à {}. Pense à manger.", pct(h)));
+        add(YELLOW, "faim", 3000, format!("Ta nutrition est à {}. Pense à manger.", pct(h)));
     }
     if let Some(s) = view.contract.as_ref().and_then(|c| c.seconds_left).filter(|s| *s < 600) {
-        add(false, format!("Le contrat se termine dans {} minutes.", s / 60));
+        add(YELLOW, "contrat", 3000, format!("Le contrat se termine dans {} minutes.", s / 60));
     }
-    out.sort_by_key(|a| !a.urgent);
+    out.sort_by_key(|a| [RED, ORANGE, YELLOW].iter().position(|l| *l == a.level));
     out
 }

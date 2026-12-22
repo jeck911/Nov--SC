@@ -4,3 +4,4 @@ pub mod actions;
 pub mod commands;
 pub mod sim;
 pub mod view;
+pub mod watch;
