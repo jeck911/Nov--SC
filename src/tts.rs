@@ -1,198 +1,150 @@
-//! La voix intégrée : le modèle Supertonic 3, lu sur le processeur, sans aucun autre programme.
+//! La voix intégrée : Pocket TTS de Kyutai, en français, sur le processeur, avec les trois voix de Nova.
 
 use std::{
-    path::{Path, PathBuf},
-    sync::{Mutex, OnceLock},
+    fs,
+    path::PathBuf,
+    process::{Child, Command},
+    sync::Mutex,
+    time::{Duration, Instant},
 };
 
-use ort::{inputs, session::Session, value::Tensor};
-use serde_json::Value;
-use unicode_normalization::UnicodeNormalization;
+use crate::motors;
 
-pub const DEFAULT: &str = "F4";
-pub const VOICES: [(&str, &str); 10] = [
-    ("F1", "Femme 1"), ("F2", "Femme 2"), ("F3", "Femme 3"), ("F4", "Femme 4"), ("F5", "Femme 5"),
-    ("M1", "Homme 1"), ("M2", "Homme 2"), ("M3", "Homme 3"), ("M4", "Homme 4"), ("M5", "Homme 5"),
-];
-const STEPS: usize = 8;
-const SPEED: f32 = 1.05;
-const LONGEST: usize = 300;
-const PAUSE: f32 = 0.2;
+pub const VOICES: [(&str, &str); 3] = [("douce", "Nova douce"), ("vive", "Nova vive"), ("homme", "Nova homme")];
+const DEFAULT: &str = VOICES[0].0;
+const PROGRAM: &str = "pocket-tts.exe";
+const RATE: u32 = 24_000;
+const EDGE: &str = "nova-voix-7f3a91c2";
 
 struct Engine {
-    folder: PathBuf,
-    letters: Vec<i64>,
-    rate: u32,
-    chunk: usize,
-    depth: usize,
-    duration: Session,
-    encoder: Session,
-    estimator: Session,
-    vocoder: Session,
+    child: Child,
+    port: u16,
+    voice: &'static str,
 }
 
 static ENGINE: Mutex<Option<Engine>> = Mutex::new(None);
+/// Dernière phrase dite, et voix mise en pause depuis.
+static USED: Mutex<Option<Instant>> = Mutex::new(None);
+static PAUSED: Mutex<Option<&str>> = Mutex::new(None);
+const IDLE: Duration = Duration::from_secs(180);
 
-fn folder() -> Option<&'static Path> {
-    static FOLDER: OnceLock<PathBuf> = OnceLock::new();
-    if FOLDER.get().is_none() {
-        // Le dernier fichier téléchargé : quand il est là, la voix est complète.
-        let found = crate::motors::folder("voix").filter(|p| p.join("onnx/vocoder.onnx").is_file())?;
-        let _ = FOLDER.set(found);
+/// Rend la mémoire de la voix (0,7 Go) quand elle ne sert pas. Aux commandes d'un vaisseau, elle reste prête pour les alertes.
+pub fn rest(piloting: bool) {
+    if piloting {
+        return wake();
     }
-    FOLDER.get().map(PathBuf::as_path)
+    if USED.lock().ok().and_then(|u| *u).is_none_or(|u| u.elapsed() < IDLE) {
+        return;
+    }
+    // Si elle parle, on repassera.
+    if let Ok(mut slot) = ENGINE.try_lock() {
+        if let Some(mut engine) = slot.take() {
+            let _ = engine.child.kill();
+            let _ = engine.child.wait();
+            *PAUSED.lock().unwrap() = Some(engine.voice);
+        }
+    }
+}
+
+/// Relance une voix mise en pause, sans attendre.
+pub fn wake() {
+    if let Some(voice) = PAUSED.lock().ok().and_then(|mut p| p.take()) {
+        std::thread::spawn(move || warm_up(Some(voice)));
+    }
+}
+
+fn folder() -> Option<PathBuf> {
+    motors::folder("voix").filter(|p| p.join("model.safetensors").is_file() && p.join(PROGRAM).is_file())
 }
 
 pub fn present() -> bool {
     folder().is_some()
 }
 
-fn text(e: impl std::fmt::Display) -> String {
-    format!("La voix intégrée a un problème : {e}")
-}
-
-fn json(path: &Path) -> Result<Value, String> {
-    serde_json::from_slice(&std::fs::read(path).map_err(text)?).map_err(text)
-}
-
-fn load() -> Result<Engine, String> {
-    let folder = folder().ok_or("La voix intégrée n'est pas installée.")?;
-    let runtime = ort::init_from(folder.join("onnxruntime.dll")).map_err(text)?.with_telemetry(false).build().map_err(text)?;
-    let open = |name: &str| -> Result<Session, String> {
-        Session::builder(&runtime)
-            .map_err(text)?
-            .with_intra_threads(crate::motors::threads())
-            .map_err(text)?
-            .commit_from_file(folder.join("onnx").join(name))
-            .map_err(text)
-    };
-    let config = json(&folder.join("onnx/tts.json"))?;
-    let number = |a: &str, b: &str| config[a][b].as_u64().map(|n| n as usize).ok_or("La voix intégrée est incomplète.");
-    let packed = number("ttl", "chunk_compress_factor")?;
-    Ok(Engine {
-        letters: serde_json::from_value(json(&folder.join("onnx/unicode_indexer.json"))?).map_err(text)?,
-        rate: number("ae", "sample_rate")? as u32,
-        chunk: number("ae", "base_chunk_size")? * packed,
-        depth: number("ttl", "latent_dim")? * packed,
-        duration: open("duration_predictor.onnx")?,
-        encoder: open("text_encoder.onnx")?,
-        estimator: open("vector_estimator.onnx")?,
-        vocoder: open("vocoder.onnx")?,
-        folder: folder.to_owned(),
-    })
-}
-
-/// Charge le modèle d'avance, pour que la première phrase soit aussi rapide que les autres.
-pub fn warm_up() {
-    if let Ok(mut engine) = ENGINE.lock() {
-        if engine.is_none() {
-            *engine = load().ok();
+/// L'adresse du moteur, démarré avec cette voix si besoin. Changer de voix le relance.
+fn address(slot: &mut Option<Engine>, voice: &'static str) -> Result<String, String> {
+    if let Some(engine) = slot.as_mut() {
+        if engine.voice == voice && matches!(engine.child.try_wait(), Ok(None)) {
+            return Ok(format!("http://127.0.0.1:{}", engine.port));
         }
+        let _ = engine.child.kill();
+        let _ = engine.child.wait();
+        *slot = None;
+    }
+    let folder = folder().ok_or("La voix intégrée n'est pas installée.")?;
+    *PAUSED.lock().unwrap() = None;
+    *USED.lock().unwrap() = Some(Instant::now());
+    let mut command = Command::new(folder.join(PROGRAM));
+    command
+        .current_dir(&folder)
+        .args(["serve", "--quantize", "--config", "nova.yaml", "--default-voice", &format!("{voice}.safetensors")])
+        // Tout est déjà sur le disque : rien à chercher sur Internet.
+        .env("HF_HUB_OFFLINE", "1")
+        .env("RAYON_NUM_THREADS", motors::threads().to_string());
+    let (child, port) = motors::launch(command, "La voix intégrée")?;
+    *slot = Some(Engine { child, port, voice });
+    Ok(format!("http://127.0.0.1:{port}"))
+}
+
+fn known(voice: &str) -> &'static str {
+    VOICES.iter().map(|v| v.0).find(|v| *v == voice).unwrap_or(DEFAULT)
+}
+
+/// Démarre la voix d'avance, pour que la première phrase soit aussi rapide que les autres.
+/// Sans voix précisée, garde celle qui tourne déjà.
+pub fn warm_up(voice: Option<&str>) {
+    if !present() {
+        return;
+    }
+    if let Ok(mut slot) = ENGINE.lock() {
+        let voice = voice.map(known).or(slot.as_ref().map(|e| e.voice)).unwrap_or(DEFAULT);
+        let _ = address(&mut slot, voice);
+    }
+    forget_old();
+}
+
+/// Efface l'ancienne voix (Supertonic, 400 Mo), une fois la nouvelle en place.
+fn forget_old() {
+    let Some(folder) = folder() else { return };
+    for old in ["onnx", "voix"] {
+        let _ = fs::remove_dir_all(folder.join(old));
+    }
+    for old in ["onnxruntime.dll", "LICENCE ONNX Runtime.txt", "NOTICES ONNX Runtime.txt", "LICENCE Supertonic.txt"] {
+        let _ = fs::remove_file(folder.join(old));
     }
 }
 
 pub fn say(voice: &str, message: &str) -> Result<Vec<u8>, String> {
-    let voice = VOICES.iter().map(|v| v.0).find(|v| *v == voice).unwrap_or(DEFAULT);
-    let mut slot = ENGINE.lock().map_err(text)?;
-    if slot.is_none() {
-        *slot = Some(load()?);
-    }
-    let engine = slot.as_mut().unwrap();
-    let style = json(&engine.folder.join(format!("voix/{voice}.json")))?;
-    let mut samples = Vec::new();
-    for part in split(message) {
-        if !samples.is_empty() {
-            samples.resize(samples.len() + (engine.rate as f32 * PAUSE) as usize, 0.0);
-        }
-        samples.extend(engine.part(&part, &style)?);
-    }
-    if samples.is_empty() {
+    const LOST: &str = "La voix intégrée n'a pas répondu.";
+    if message.trim().is_empty() {
         return Err("Il n'y a rien à dire.".into());
     }
+    let mut slot = ENGINE.lock().map_err(|e| e.to_string())?;
+    let address = address(&mut slot, known(voice))?;
+    let body = format!("--{EDGE}\r\nContent-Disposition: form-data; name=\"text\"\r\n\r\n{}\r\n--{EDGE}--\r\n", prepare(message));
+    let web: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(60))).build().into();
+    let sound = web
+        .post(format!("{address}/tts"))
+        .header("content-type", format!("multipart/form-data; boundary={EDGE}"))
+        .send(body.as_bytes())
+        .and_then(|mut r| r.body_mut().with_config().limit(50 << 20).read_to_vec())
+        .map_err(|_| LOST)?;
+    *USED.lock().unwrap() = Some(Instant::now());
+    let samples = samples(&sound).ok_or(LOST)?;
     // Toutes les voix sortent au même niveau.
-    let loudest = samples.iter().fold(0.05f32, |a, s| a.max(s.abs()));
-    let samples: Vec<i16> = samples.iter().map(|s| (s / loudest * 0.85 * 32767.0) as i16).collect();
-    Ok(crate::listen::wav_at(&samples, engine.rate))
+    let loudest = samples.iter().fold(1600.0f32, |a, s| a.max((*s as f32).abs()));
+    let samples: Vec<i16> = samples.iter().map(|s| (*s as f32 / loudest * 0.85 * 32767.0) as i16).collect();
+    Ok(crate::listen::wav_at(&samples, RATE))
 }
 
-impl Engine {
-    fn part(&mut self, part: &str, style: &Value) -> Result<Vec<f32>, String> {
-        let ids: Vec<i64> = prepare(part)
-            .chars()
-            .filter_map(|c| self.letters.get(c as usize).copied().filter(|id| *id >= 0))
-            .collect();
-        let n = ids.len();
-        let floats = |v: &Value| -> Result<Vec<f32>, String> {
-            let mut out = Vec::new();
-            flatten(v, &mut out);
-            if out.is_empty() { Err("La voix intégrée est incomplète.".into()) } else { Ok(out) }
-        };
-        let ids = Tensor::from_array(([1, n], ids)).map_err(text)?;
-        let mask = Tensor::from_array(([1, 1, n], vec![1f32; n])).map_err(text)?;
-        let timbre = Tensor::from_array(([1usize, 50, 256], floats(&style["style_ttl"]["data"])?)).map_err(text)?;
-        let rhythm = Tensor::from_array(([1usize, 8, 16], floats(&style["style_dp"]["data"])?)).map_err(text)?;
-
-        let out = self
-            .duration
-            .run(inputs! { "text_ids" => &ids, "style_dp" => &rhythm, "text_mask" => &mask })
-            .map_err(text)?;
-        let seconds = out[0].try_extract_tensor::<f32>().map_err(text)?.1.first().copied().unwrap_or(0.0) / SPEED;
-        drop(out);
-        let length = (seconds.clamp(0.1, 60.0) * self.rate as f32) as usize;
-
-        let encoded = self
-            .encoder
-            .run(inputs! { "text_ids" => &ids, "style_ttl" => &timbre, "text_mask" => &mask })
-            .map_err(text)?;
-        let meaning = Tensor::from_array(([1, 256, n], encoded[0].try_extract_tensor::<f32>().map_err(text)?.1.to_vec())).map_err(text)?;
-        drop(encoded);
-
-        let frames = length.div_ceil(self.chunk);
-        let shape = [1, self.depth, frames];
-        let frames_mask = Tensor::from_array(([1, 1, frames], vec![1f32; frames])).map_err(text)?;
-        let total = Tensor::from_array(([1], vec![STEPS as f32])).map_err(text)?;
-        let mut sound = noise(self.depth * frames);
-        for step in 0..STEPS {
-            let now = Tensor::from_array(([1], vec![step as f32])).map_err(text)?;
-            let latent = Tensor::from_array((shape, sound)).map_err(text)?;
-            let out = self
-                .estimator
-                .run(inputs! {
-                    "noisy_latent" => latent, "text_emb" => &meaning, "style_ttl" => &timbre, "text_mask" => &mask,
-                    "latent_mask" => &frames_mask, "current_step" => now, "total_step" => &total
-                })
-                .map_err(text)?;
-            sound = out[0].try_extract_tensor::<f32>().map_err(text)?.1.to_vec();
-        }
-        let latent = Tensor::from_array((shape, sound)).map_err(text)?;
-        let out = self.vocoder.run(inputs! { "latent" => latent }).map_err(text)?;
-        let mut wave = out[0].try_extract_tensor::<f32>().map_err(text)?.1.to_vec();
-        wave.truncate(length);
-        Ok(wave)
-    }
+/// Le son envoyé au fil de l'eau n'annonce pas sa vraie longueur : on prend tout ce qui suit « data ».
+fn samples(wav: &[u8]) -> Option<Vec<i16>> {
+    let start = wav.windows(4).position(|w| w == b"data")? + 8;
+    let sound: Vec<i16> = wav.get(start..)?.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect();
+    (!sound.is_empty()).then_some(sound)
 }
 
-fn flatten(v: &Value, out: &mut Vec<f32>) {
-    match v {
-        Value::Array(items) => items.iter().for_each(|i| flatten(i, out)),
-        Value::Number(n) => out.push(n.as_f64().unwrap_or(0.0) as f32),
-        _ => {}
-    }
-}
-
-/// Le même bruit de départ à chaque fois : une phrase donnée est toujours dite pareil.
-fn noise(count: usize) -> Vec<f32> {
-    let mut seed = 0x9E37_79B9_7F4A_7C15u64;
-    let mut unit = move || {
-        seed ^= seed << 13;
-        seed ^= seed >> 7;
-        seed ^= seed << 17;
-        ((seed >> 11) as f32 / (1u64 << 53) as f32).max(1e-7)
-    };
-    (0..count).map(|_| (-2.0 * unit().ln()).sqrt() * (std::f32::consts::TAU * unit()).cos()).collect()
-}
-
-/// Le texte tel que le modèle l'attend, entouré de sa langue.
+/// Le texte tel que le modèle l'attend.
 fn prepare(part: &str) -> String {
     let mut clean = String::new();
     for c in part.chars() {
@@ -204,6 +156,10 @@ fn prepare(part: &str) -> String {
             '_' | '[' | ']' | '|' | '/' | '#' | '*' | '<' | '>' | '\u{a0}' | '\u{202f}' => clean.push(' '),
             c => clean.push(c),
         }
+    }
+    // Des mots du jeu que le modèle lit mal. L'écran, lui, garde le vrai nom.
+    for (word, sound) in [("mobiGlas", "mobi glace"), ("Area18", "Aréa 18"), ("CrimeStat", "craïme state")] {
+        clean = clean.replace(word, sound);
     }
     // « 12 500 » se lit comme un seul nombre.
     let mut joined = String::new();
@@ -225,7 +181,7 @@ fn prepare(part: &str) -> String {
     if !clean.ends_with(['.', '!', '?', ';', ':', ',', '"', '\'', ')', '…']) {
         clean.push('.');
     }
-    format!("<fr>{}</fr>", clean.nfkd().collect::<String>())
+    clean
 }
 
 /// Écrit les nombres en toutes lettres : le modèle lit mal les grands nombres en chiffres.
@@ -284,36 +240,16 @@ fn words(n: u32) -> String {
     }
 }
 
-/// Coupe les longs textes entre deux phrases, sinon entre deux mots.
-fn split(message: &str) -> Vec<String> {
-    let mut parts: Vec<String> = Vec::new();
-    let mut current = String::new();
-    for word in message.split_whitespace() {
-        let size = current.chars().count();
-        let sentence_over = size > LONGEST / 2 && current.ends_with(['.', '!', '?']);
-        if !current.is_empty() && (sentence_over || size + word.chars().count() >= LONGEST) {
-            parts.push(std::mem::take(&mut current));
-        }
-        if !current.is_empty() {
-            current.push(' ');
-        }
-        current.push_str(word);
-    }
-    if !current.is_empty() {
-        parts.push(current);
-    }
-    parts
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn prepare_le_texte_francais() {
-        assert_eq!(prepare("Bouclier à 38 % !"), format!("<fr>{}</fr>", "Bouclier à trente-huit pour cent!".nfkd().collect::<String>()));
-        assert_eq!(prepare("Reste 12 500 m, puis 1 250 000."), "<fr>Reste douze mille cinq cents m, puis un million deux cent cinquante mille.</fr>");
-        assert_eq!(prepare("Je sors le train"), "<fr>Je sors le train.</fr>");
+        assert_eq!(prepare("Bouclier à 38 % !"), "Bouclier à trente-huit pour cent!");
+        assert_eq!(prepare("Reste 12 500 m, puis 1 250 000."), "Reste douze mille cinq cents m, puis un million deux cent cinquante mille.");
+        assert_eq!(prepare("Tu es à Area18."), "Tu es à Aréa dix-huit.");
+        assert_eq!(prepare("Je sors le train"), "Je sors le train.");
     }
 
     #[test]
@@ -330,12 +266,12 @@ mod tests {
     }
 
     #[test]
-    fn coupe_les_longs_textes_sans_perdre_de_mot() {
-        let long = "Voici une phrase assez longue pour le test. ".repeat(30);
-        let parts = split(&long);
-        assert!(parts.len() > 3 && parts.iter().all(|p| p.chars().count() <= LONGEST));
-        assert_eq!(parts.join(" "), long.trim());
-        assert!(split("  ").is_empty());
+    fn lit_le_son_sans_se_fier_a_la_longueur_annoncee() {
+        let mut wav = crate::listen::wav_at(&[1, -2, 300], RATE);
+        wav[40..44].fill(0xff);
+        assert_eq!(samples(&wav), Some(vec![1, -2, 300]));
+        assert_eq!(samples(&wav[..44]), None);
+        assert_eq!(samples(b"erreur"), None);
     }
 
     /// Demande le dossier « moteurs/voix ».
@@ -346,16 +282,28 @@ mod tests {
             return;
         }
         let start = std::time::Instant::now();
-        warm_up();
+        warm_up(None);
         println!("chargement {:?}", start.elapsed());
         for (name, line) in [("court", "Je sors le train."), ("chiffres", "Bouclier droit à 38 %, il reste 12 500 mètres."), ("long", "Salut ! Moi, c'est Nova, ta copilote. Le train d'atterrissage est sorti, et on rentre à la station.")] {
             let start = std::time::Instant::now();
-            let wav = say("F4", line).unwrap();
-            println!("{name} {:?}, {:.1} s de son", start.elapsed(), (wav.len() - 44) as f32 / 88200.0);
+            let wav = say("douce", line).unwrap();
+            println!("{name} {:?}, {:.1} s de son", start.elapsed(), (wav.len() - 44) as f32 / 48000.0);
             assert!(wav.starts_with(b"RIFF") && wav.len() > 40_000);
             if let Ok(dir) = std::env::var("NOVA_EXTRAITS") {
                 std::fs::write(format!("{dir}/rust-{name}.wav"), wav).unwrap();
             }
+        }
+    }
+
+    /// Écrit des extraits à écouter : NOVA_EXTRAITS = dossier contenant phrases.txt (« nom|voix|texte »).
+    #[test]
+    #[ignore = "fabrique des fichiers audio"]
+    fn extraits() {
+        let folder = PathBuf::from(std::env::var("NOVA_EXTRAITS").unwrap());
+        for line in std::fs::read_to_string(folder.join("phrases.txt")).unwrap().lines() {
+            let mut fields = line.splitn(3, '|');
+            let (name, voice, message) = (fields.next().unwrap(), fields.next().unwrap(), fields.next().unwrap());
+            std::fs::write(folder.join(format!("{name}.wav")), say(voice, message).unwrap()).unwrap();
         }
     }
 }

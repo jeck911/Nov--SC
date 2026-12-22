@@ -65,12 +65,12 @@ fn voicebox_error(e: ureq::Error) -> String {
     }
 }
 
-pub fn voices(engine: Engine, key: Option<&str>) -> Result<Vec<Voice>, String> {
+pub fn voices(engine: Engine, voice: Option<String>, key: Option<&str>) -> Result<Vec<Voice>, String> {
     if engine == Engine::Nova {
         if !tts::present() {
             return Err("La voix intégrée n'est pas installée.".into());
         }
-        std::thread::spawn(tts::warm_up);
+        std::thread::spawn(move || tts::warm_up(voice.as_deref()));
         return Ok(tts::VOICES.iter().map(|(id, name)| Voice { id: (*id).into(), name: (*name).into(), french: true }).collect());
     }
     let mut list = match engine {

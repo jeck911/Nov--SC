@@ -8,7 +8,7 @@ Copilote vocal gratuit et non officiel, compatible avec Star Citizen (Alpha 5.0)
 
 ## Ce que fait Nova
 
-- **Elle affiche** l'état du vaisseau ou du personnage, les alertes et le contrat suivi, grâce à la télémétrie officielle du jeu.
+- **Elle affiche** l'état du vaisseau (boucliers par zone, pannes, armes, leurres, voyage quantum) ou du personnage, les alertes et le contrat suivi, grâce à la télémétrie officielle du jeu.
 - **Elle t'écoute** pendant que tu maintiens un bouton : clavier, souris, manette ou HOTAS.
 - **Elle agit seulement si tu le demandes**, par un bouton ou à voix haute, comme « sors le train d'atterrissage ». Les actions risquées demandent de dire « confirme ».
 - **Elle discute** avec une IA qui tourne sur ton PC. Cette IA ne peut lancer aucune action.
@@ -16,7 +16,8 @@ Copilote vocal gratuit et non officiel, compatible avec Star Citizen (Alpha 5.0)
 ## Ses limites
 
 - Windows 10 ou 11, 64 bits.
-- Environ 3,4 Go de disque et 3 Go de mémoire de carte graphique pour la discussion. Sans carte adaptée, les réponses sont plus lentes.
+- Environ 0,8 Go de disque et 0,7 Go de mémoire pour la voix, mise en pause quand elle ne sert pas. La discussion libre est facultative et éteinte au départ : elle demande 3 Go de plus sur le disque et 3 Go de mémoire libre, et peut ralentir le jeu.
+- Le jeu ne donne ni les munitions ni les missiles restants, et ne permet pas à Nova de tirer, de choisir un missile ou de réparer.
 - L'IA est petite : elle peut mal comprendre ou se tromper sur le jeu.
 - Nova en est à ses débuts : elle n'a pas encore été essayée sur beaucoup de PC. Une mise à jour du jeu peut l'empêcher de marcher.
 
@@ -24,7 +25,7 @@ Copilote vocal gratuit et non officiel, compatible avec Star Citizen (Alpha 5.0)
 
 - Les données du jeu, ta voix et tes discussions restent sur ton PC et ne sont pas enregistrées.
 - Ta phrase secrète et ta clé ElevenLabs sont gardées dans le coffre de Windows, seulement si tu les enregistres.
-- Nova va sur Internet pour télécharger ses modèles une fois (Hugging Face), pour les composants Visual C++ s'ils manquent (Microsoft) et, si tu choisis ElevenLabs, pour envoyer des phrases fixes sans donnée du jeu.
+- Nova va sur Internet pour télécharger ses modèles une fois (Hugging Face), pour chercher une mise à jour sur GitHub quand tu cliques sur le bouton, pour les composants Visual C++ s'ils manquent (Microsoft) et, si tu choisis ElevenLabs, pour envoyer des phrases fixes sans donnée du jeu.
 
 **Aide et vie privée :** serveur Discord =SEPT=, https://discord.gg/9xQUyYUkmh
 
@@ -40,7 +41,7 @@ Le mode simulé permet d'essayer Nova sans le jeu.
 
 ## Voix
 
-Nova a dix voix françaises intégrées. « Voix de Nova » propose aussi les voix de Windows, [Voicebox](https://voicebox.sh) et ElevenLabs avec ta propre clé. Le volume et le bouton muet sont sous Nova.
+Nova a trois voix françaises intégrées, qui parlent sans Internet ni carte graphique : Nova douce, Nova vive et Nova homme. Ce sont des voix inventées, elles n'imitent personne. « Voix de Nova » propose aussi les voix de Windows, [Voicebox](https://voicebox.sh) et ElevenLabs avec ta propre clé. Le volume et le bouton muet sont sous Nova.
 
 ## Licences
 
@@ -49,9 +50,10 @@ Nova est gratuite et non commerciale. Elle utilise :
 | Élément | Licence |
 |---|---|
 | SDK Star Citizen de Cloud Imperium Games, dans `sdk/` | [Star Citizen Developer Terms and Licence](sdk/LICENSE) |
-| Supertonic 3 (voix) | BigScience Open RAIL-M, avec des usages interdits |
+| [Pocket TTS](https://github.com/kyutai-labs/pocket-tts) de Kyutai (voix) | Programme MIT, modèle français CC BY 4.0, avec des usages interdits (voir les conditions de l'installateur) |
+| Qwen3-TTS (création des trois voix) | Apache 2.0 |
 | Qwen3 4B (IA) | Apache 2.0 |
-| Whisper, whisper.cpp, llama.cpp, ONNX Runtime | MIT |
+| Whisper, whisper.cpp, llama.cpp | MIT |
 | Bibliothèques Rust | [Liste et textes](licences/) |
 
 Les images de Nova ont été générées avec ChatGPT.
@@ -73,7 +75,7 @@ Pour créer l'installateur :
 npx @tauri-apps/cli@2 build --config installateur/tauri.installateur.json
 ```
 
-Le dossier `moteurs/` n'est pas dans le dépôt. Il faut y mettre les programmes de llama.cpp (`ia`), whisper.cpp (`ecoute`) et ONNX Runtime (`voix`), avec leurs licences et les réglages de Supertonic 3. L'installateur contient Nova et ces moteurs. Les modèles (environ 3,4 Go) sont téléchargés au premier lancement.
+Le dossier `moteurs/` n'est pas dans le dépôt. Il faut y mettre les programmes de llama.cpp (`ia`), whisper.cpp (`ecoute`) et Pocket TTS (`voix`), avec leurs licences, les réglages et les trois voix de Nova. L'installateur contient Nova et ces moteurs. Le modèle de la voix (0,7 Go) est téléchargé au premier lancement, ceux de la discussion (3 Go) seulement si on l'allume.
 
 ## Organisation
 

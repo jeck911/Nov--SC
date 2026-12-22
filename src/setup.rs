@@ -13,7 +13,7 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 use tauri::Emitter;
 
-use crate::{brain, motors, tts};
+use crate::{motors, tts};
 
 struct Model {
     path: &'static str,
@@ -22,13 +22,14 @@ struct Model {
     sha256: &'static str,
 }
 
-const VOICE: &str = "https://huggingface.co/Supertone/supertonic-3/resolve/3cadd1ee6394adea1bd021217a0e650ede09a323/onnx/";
-// La voix d'abord : Nova peut parler avant la fin.
-const MODELS: [Model; 6] = [
-    Model { path: "voix/onnx/duration_predictor.onnx", url: "", size: 3_700_147, sha256: "c3eb91414d5ff8a7a239b7fe9e34e7e2bf8a8140d8375ffb14718b1c639325db" },
-    Model { path: "voix/onnx/text_encoder.onnx", url: "", size: 36_416_150, sha256: "c7befd5ea8c3119769e8a6c1486c4edc6a3bc8365c67621c881bbb774b9902ff" },
-    Model { path: "voix/onnx/vector_estimator.onnx", url: "", size: 256_534_781, sha256: "883ac868ea0275ef0e991524dc64f16b3c0376efd7c320af6b53f5b780d7c61c" },
-    Model { path: "voix/onnx/vocoder.onnx", url: "", size: 101_424_195, sha256: "085de76dd8e8d5836d6ca66826601f615939218f90e519f70ee8a36ed2a4c4ba" },
+static MODELS: [Model; 3] = [
+    // La voix d'abord : Nova peut parler avant la fin.
+    Model {
+        path: "voix/model.safetensors",
+        url: "https://huggingface.co/kyutai/pocket-tts-without-voice-cloning/resolve/1e08e6a23401048648a9fdcfde2f89348215c2a7/languages/french_24l/model.safetensors",
+        size: 672_178_676,
+        sha256: "f1d2ac7f063b54b08f8fef5a6c10cd38bc10c3768adaab8c56ab7f7d411ac6e4",
+    },
     Model {
         path: "ecoute/ggml-small.bin",
         url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-small.bin",
@@ -59,37 +60,39 @@ fn ready(root: &Path, m: &Model) -> bool {
     fs::metadata(root.join(m.path)).is_ok_and(|f| f.len() == m.size)
 }
 
+/// La voix suffit au départ. L'écoute et l'IA (3 Go) ne servent qu'à la discussion.
+fn wanted(chat: bool) -> impl Iterator<Item = &'static Model> {
+    MODELS.iter().filter(move |m| chat || m.path.starts_with("voix/"))
+}
+
 /// Ce qu'il reste à télécharger, en octets.
-pub fn missing() -> u64 {
-    root().map_or(0, |root| MODELS.iter().filter(|m| !ready(&root, m)).map(|m| m.size).sum())
+pub fn missing(chat: bool) -> u64 {
+    root().map_or(0, |root| wanted(chat).filter(|m| !ready(&root, m)).map(|m| m.size).sum())
 }
 
 /// Bloquant. Une seule fois à la fois ; une coupure reprend où elle en était.
-pub fn download(app: &tauri::AppHandle) {
+pub fn download(app: &tauri::AppHandle, chat: bool) {
     static BUSY: AtomicBool = AtomicBool::new(false);
     if BUSY.swap(true, Ordering::SeqCst) {
         return;
     }
-    let result = run(&mut |p| {
+    let result = run(chat, &mut |p| {
         let _ = app.emit("setup", p);
     });
     BUSY.store(false, Ordering::SeqCst);
     let ok = result.is_ok();
     let _ = app.emit("setup", Progress { finished: ok, problem: result.err(), ..Default::default() });
     if ok {
-        tts::warm_up();
-        brain::warm_up_ears();
-        brain::warm_up();
+        tts::warm_up(None);
     }
 }
 
-fn run(tell: &mut dyn FnMut(Progress)) -> Result<(), String> {
+fn run(chat: bool, tell: &mut dyn FnMut(Progress)) -> Result<(), String> {
     let root = root().ok_or("Le dossier « moteurs » manque. Réinstalle Nova.")?;
-    let todo: Vec<&Model> = MODELS.iter().filter(|m| !ready(&root, m)).collect();
+    let todo: Vec<&Model> = wanted(chat).filter(|m| !ready(&root, m)).collect();
     let total = todo.iter().map(|m| m.size).sum();
     let mut before = 0;
     for m in todo {
-        let url = if m.url.is_empty() { format!("{VOICE}{}", m.path.rsplit('/').next().unwrap()) } else { m.url.into() };
         let mut last = Instant::now() - Duration::from_secs(1);
         let mut tell_part = |done: u64| {
             if last.elapsed() >= Duration::from_millis(250) {
@@ -98,7 +101,7 @@ fn run(tell: &mut dyn FnMut(Progress)) -> Result<(), String> {
             }
         };
         let mut tries = 0;
-        while let Err(problem) = fetch(&url, &root.join(m.path), m.size, m.sha256, &mut tell_part) {
+        while let Err(problem) = fetch(m.url, &root.join(m.path), m.size, m.sha256, &mut tell_part) {
             tries += 1;
             if tries == 4 {
                 return Err(problem);
@@ -110,7 +113,7 @@ fn run(tell: &mut dyn FnMut(Progress)) -> Result<(), String> {
     Ok(())
 }
 
-fn fetch(url: &str, path: &Path, size: u64, sha256: &str, tell: &mut dyn FnMut(u64)) -> Result<(), String> {
+pub fn fetch(url: &str, path: &Path, size: u64, sha256: &str, tell: &mut dyn FnMut(u64)) -> Result<(), String> {
     let disk = |e: std::io::Error| format!("Impossible d'écrire sur le disque : {e}");
     let part = path.with_extension("partiel");
     fs::create_dir_all(path.parent().unwrap()).map_err(disk)?;
@@ -165,27 +168,32 @@ fn fetch(url: &str, path: &Path, size: u64, sha256: &str, tell: &mut dyn FnMut(u
 mod tests {
     use super::*;
 
-    /// Télécharge le plus petit modèle (4 Mo) : cargo test telechargement -- --ignored
+    /// Télécharge un petit fichier (0,2 Mo) : cargo test telechargement -- --ignored
     #[test]
     #[ignore]
     fn telechargement_repris_et_verifie() {
         let dir = std::env::temp_dir().join("nova-essai-telechargement");
         let _ = fs::remove_dir_all(&dir);
-        let (m, path) = (&MODELS[0], dir.join("a.onnx"));
-        let url = format!("{VOICE}duration_predictor.onnx");
-        fetch(&url, &path, m.size, m.sha256, &mut |_| {}).unwrap();
+        let m = Model {
+            path: "",
+            url: "https://huggingface.co/kyutai/pocket-tts-without-voice-cloning/resolve/8843db76457a91db32077edf8dfcd1c0e3e755fd/languages/french_24l/tokenizer.json",
+            size: 246_403,
+            sha256: "6211acffe9cb95172f71f0051f18e26ea305b2b32ea00b331ee976551c70887f",
+        };
+        let path = dir.join("a.json");
+        fetch(m.url, &path, m.size, m.sha256, &mut |_| {}).unwrap();
         let whole = fs::read(&path).unwrap();
         // Coupé à la moitié, puis repris.
         fs::remove_file(&path).unwrap();
         fs::write(path.with_extension("partiel"), &whole[..whole.len() / 2]).unwrap();
         let mut first = None;
-        fetch(&url, &path, m.size, m.sha256, &mut |done| { first.get_or_insert(done); }).unwrap();
+        fetch(m.url, &path, m.size, m.sha256, &mut |done| { first.get_or_insert(done); }).unwrap();
         assert!(first.unwrap() > m.size / 2);
         assert_eq!(fs::read(&path).unwrap(), whole);
         // Abîmé : refusé et effacé.
         fs::remove_file(&path).unwrap();
         fs::write(path.with_extension("partiel"), vec![0; m.size as usize]).unwrap();
-        assert!(fetch(&url, &path, m.size, m.sha256, &mut |_| {}).is_err());
+        assert!(fetch(m.url, &path, m.size, m.sha256, &mut |_| {}).is_err());
         assert!(!path.exists() && !path.with_extension("partiel").exists());
         fs::remove_dir_all(&dir).unwrap();
     }

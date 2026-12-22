@@ -7,11 +7,12 @@ mod motors;
 mod setup;
 mod speak;
 mod tts;
+mod update;
 
 use std::{
     collections::HashMap,
     sync::{
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
         Arc, Mutex,
     },
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
@@ -41,12 +42,18 @@ const TICK: Duration = Duration::from_millis(100);
 enum Mode {
     Idle,
     Sim(Sim),
-    Game { task: GameTask, rx: Receivers },
+    Game { task: GameTask, rx: Receivers, down: Arc<AtomicBool> },
 }
 
 const SIM_ON_FOOT: &str = "Simulation : tu es à pied. Clique sur « Monter, descendre ».";
 
 struct App(Mutex<Mode>);
+
+/// La discussion libre (Whisper et l'IA) prend plusieurs Go : elle reste éteinte tant que le joueur ne l'allume pas.
+static CHAT: AtomicBool = AtomicBool::new(false);
+/// L'IA et l'écoute fine prennent environ 2 Go : on garde de la marge pour le jeu.
+const CHAT_NEEDS: u64 = 3_000_000_000;
+const NOT_HEARD: &str = "Je n'ai pas compris, alors je n'ai rien fait. Dis un ordre court, comme « sors le train ».";
 
 #[derive(Default)]
 struct Voices {
@@ -93,7 +100,7 @@ impl Mode {
                 let view = view::build(Some(&sim.frame(now)), Some(&sim.contract()), &sim::offered(), now);
                 Snapshot { link: "sim", view }
             }
-            Mode::Game { rx, .. } => {
+            Mode::Game { rx, down, .. } => {
                 let link = match &*rx.status.borrow() {
                     ConnectionStatus::Connected | ConnectionStatus::Stale => "connected",
                     ConnectionStatus::Connecting => "connecting",
@@ -104,7 +111,11 @@ impl Mode {
                 let contract = rx.contract.borrow();
                 let details = contract.current().and_then(|c| c.details.as_deref());
                 let frame = rx.frames.borrow();
-                Snapshot { link, view: view::build(frame.as_ref(), details, &actions, now) }
+                let mut view = view::build(frame.as_ref(), details, &actions, now);
+                if down.load(Ordering::Relaxed) {
+                    view.wound = "critical";
+                }
+                Snapshot { link, view }
             }
         }
     }
@@ -112,7 +123,7 @@ impl Mode {
     /// Remplace le mode et arrête l'ancienne connexion. Vrai si le jeu avait refusé la phrase.
     fn replace(&mut self, next: Mode) -> bool {
         match std::mem::replace(self, next) {
-            Mode::Game { task, rx } => {
+            Mode::Game { task, rx, .. } => {
                 task.abort();
                 let refused = *rx.status.borrow() == ConnectionStatus::Unauthenticated;
                 refused
@@ -157,7 +168,17 @@ fn dial(app: &App, phrase: Passphrase) {
         },
         tx,
     );
-    *mode = Mode::Game { task, rx };
+    let down = Arc::new(AtomicBool::new(false));
+    let (mut frames, flag) = (rx.frames.clone(), down.clone());
+    // S'arrête seule quand la connexion se ferme.
+    tauri::async_runtime::spawn(async move {
+        let mut low = None;
+        while frames.changed().await.is_ok() {
+            low = frames.borrow_and_update().as_ref().and_then(|f| view::down(low, f));
+            flag.store(low.is_some(), Ordering::Relaxed);
+        }
+    });
+    *mode = Mode::Game { task, rx, down };
 }
 
 #[tauri::command]
@@ -250,6 +271,13 @@ impl Talk {
     /// Répond à un son : une commande si c'en est une, sinon la discussion.
     async fn listen(&mut self, app: &App, wav: Vec<u8>, guess: Option<Heard>) -> Spoken {
         let failed = |heard: String, reply: String| Spoken { heard, reply, mood: "clin" };
+        // Sans la discussion, l'ordre part tout de suite avec ce que Windows a compris.
+        if !CHAT.load(Ordering::SeqCst) {
+            return match guess {
+                Some(heard) => self.reply(app, heard).await,
+                None => failed(String::new(), NOT_HEARD.into()),
+            };
+        }
         let text = match blocking(move || brain::transcribe(&wav)).await {
             Ok(Some(text)) => text,
             Ok(None) => return failed(String::new(), "Je n'ai pas bien entendu. Tu peux répéter ?".into()),
@@ -262,31 +290,28 @@ impl Talk {
         if let Some(command) = commands::spoken(&text) {
             return self.reply(app, Heard { id: command.id.into(), text }).await;
         }
-        match self.chat(app, &text, None).await {
+        if commands::unknown_order(&text) {
+            return failed(text, commands::UNKNOWN_ORDER.into());
+        }
+        match self.chat(app, &text).await {
             Ok(reply) => Spoken { heard: text, reply, mood: "contente" },
             Err(e) => failed(text, e),
         }
     }
 
-    /// Exécute une commande reconnue. Une question reçoit une réponse avec les mots de l'IA.
+    /// Exécute une commande reconnue. Aux questions, Nova répond avec les données du jeu, sans IA : c'est immédiat et exact.
     async fn reply(&mut self, app: &App, heard: Heard) -> Spoken {
-        let (mut reply, mood) = self.hear(app, &heard).await.unwrap_or_default();
-        if commands::find(&heard.id).is_some_and(|c| matches!(c.kind, Kind::Ask(_))) {
-            if let Ok(better) = self.chat(app, &heard.text, Some(&reply)).await {
-                reply = better;
-            }
-        } else {
-            self.chat.remember(&heard.text, &reply);
-        }
+        let (reply, mood) = self.hear(app, &heard).await.unwrap_or_default();
+        self.chat.remember(&heard.text, &reply);
         Spoken { heard: heard.text, reply, mood }
     }
 
-    async fn chat(&mut self, app: &App, said: &str, fact: Option<&str>) -> Result<String, String> {
+    async fn chat(&mut self, app: &App, said: &str) -> Result<String, String> {
         let (view, simulated) = {
             let mut mode = app.0.lock().unwrap();
             (mode.snapshot().view, matches!(*mode, Mode::Sim(_)))
         };
-        let request = self.chat.request(&view, simulated, said, fact);
+        let request = self.chat.request(&view, simulated, said);
         let reply = blocking(move || brain::think(request)).await?;
         self.chat.remember(said, &reply);
         Ok(reply)
@@ -381,8 +406,11 @@ fn listen_up(handle: &tauri::AppHandle) {
             }
             Ear::Opening => {
                 turn.fetch_add(1, Ordering::SeqCst);
+                tts::wake();
                 // Si l'IA s'est arrêtée, elle redémarre pendant que le joueur parle.
-                std::thread::spawn(|| motors::MIND.address());
+                if CHAT.load(Ordering::SeqCst) {
+                    std::thread::spawn(|| motors::MIND.address());
+                }
                 ("opening", 0., None)
             }
             Ear::Ready => ("ready", 0., None),
@@ -415,8 +443,8 @@ fn listen_up(handle: &tauri::AppHandle) {
 }
 
 #[tauri::command]
-async fn voices(engine: Engine) -> Result<Vec<Voice>, String> {
-    tauri::async_runtime::spawn_blocking(move || speak::voices(engine, eleven_key().as_deref()))
+async fn voices(engine: Engine, voice: Option<String>) -> Result<Vec<Voice>, String> {
+    tauri::async_runtime::spawn_blocking(move || speak::voices(engine, voice, eleven_key().as_deref()))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -481,13 +509,52 @@ fn open(what: &str) -> Result<(), String> {
 
 /// Ce qu'il reste à télécharger au premier lancement, en octets.
 #[tauri::command]
-fn models_missing() -> u64 {
-    setup::missing()
+fn models_missing(chat: bool) -> u64 {
+    setup::missing(chat)
+}
+
+/// Allume ou éteint la discussion. L'éteindre arrête l'IA et Whisper, et rend toute leur mémoire.
+#[tauri::command]
+async fn discuss(on: bool) -> Result<(), String> {
+    let free = motors::free_memory();
+    if on && free < CHAT_NEEDS {
+        return Err(format!("Il reste {} Go de mémoire libre, et la discussion en demande 3. Ferme un programme, puis réessaie.", format!("{:.1}", free as f64 / 1e9).replace('.', ",")));
+    }
+    CHAT.store(on, Ordering::SeqCst);
+    blocking(move || {
+        if on {
+            let ears = std::thread::spawn(|| motors::EARS.address().map(drop));
+            let mind = motors::MIND.address().map(drop);
+            let ready = ears.join().map_err(|_| "L'écoute n'a pas démarré.".to_owned()).and_then(|r| r).and(mind);
+            if ready.is_err() {
+                CHAT.store(false, Ordering::SeqCst);
+            } else if CHAT.load(Ordering::SeqCst) {
+                brain::warm_up();
+            }
+            ready?;
+        }
+        if !CHAT.load(Ordering::SeqCst) {
+            motors::EARS.stop();
+            motors::MIND.stop();
+        }
+        Ok(())
+    })
+    .await
 }
 
 #[tauri::command]
-fn models_download(app: tauri::AppHandle) {
-    std::thread::spawn(move || setup::download(&app));
+fn models_download(app: tauri::AppHandle, chat: bool) {
+    std::thread::spawn(move || setup::download(&app, chat));
+}
+
+#[tauri::command]
+async fn update_check() -> Result<Option<update::Update>, String> {
+    blocking(update::check).await
+}
+
+#[tauri::command]
+async fn update_install(app: tauri::AppHandle) -> Result<(), String> {
+    blocking(move || update::install(&app)).await
 }
 
 /// Un exemple de phrase par commande, pour l'aide.
@@ -502,12 +569,10 @@ fn main() {
         .manage(Voices::default())
         .invoke_handler(tauri::generate_handler![
             connect, forget, simulate, sim_board, press, hold, bind, learn, voices, speak,
-            save_eleven_key, has_eleven_key, phrases, models_missing, models_download, open
+            save_eleven_key, has_eleven_key, phrases, models_missing, models_download, discuss, open, update_check, update_install
         ])
         .setup(|app| {
             listen_up(app.handle());
-            std::thread::spawn(brain::warm_up);
-            std::thread::spawn(brain::warm_up_ears);
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 let state = handle.state::<App>();
@@ -519,6 +584,7 @@ fn main() {
                 loop {
                     tick.tick().await;
                     let snapshot = state.0.lock().unwrap().snapshot();
+                    tts::rest(snapshot.view.piloting);
                     let _ = handle.emit("snapshot", snapshot);
                 }
             });
@@ -568,12 +634,23 @@ mod tests {
         assert_eq!(talk.hear(&app, &heard("confirm")).await.unwrap().0, "Éjection.");
     }
 
+    #[tokio::test]
+    async fn sans_discussion_l_ordre_part_sans_attendre() {
+        let (app, mut talk) = (app(), Talk::default());
+        let start = Instant::now();
+        assert_eq!(talk.listen(&app, Vec::new(), Some(heard("lights_off"))).await.reply, "J'éteins les feux.");
+        assert_eq!(talk.listen(&app, Vec::new(), None).await.reply, NOT_HEARD);
+        assert!(!talk.listen(&app, Vec::new(), Some(heard("ask_fuel"))).await.reply.is_empty());
+        assert!(start.elapsed() < Duration::from_millis(100), "{:?}", start.elapsed());
+    }
+
     /// Demande le dossier « moteurs » : cargo test --release discussion -- --ignored --nocapture
     #[tokio::test]
     #[ignore]
     async fn vraie_discussion() {
         let (app, mut talk) = (App(Mutex::new(Mode::Sim(Sim::new(now_ms())))), Talk::default());
         let warm = Instant::now();
+        CHAT.store(true, Ordering::SeqCst);
         brain::warm_up();
         println!("chargement IA {:?}", warm.elapsed());
         for said in [
@@ -588,7 +665,7 @@ mod tests {
             "Je m'ennuie un peu, on fait quoi ?",
             "Où est-ce que je peux acheter un bouclier ?",
         ] {
-            let wav = speak::say(Engine::Nova, "F4", said, None).unwrap();
+            let wav = speak::say(Engine::Nova, "douce", said, None).unwrap();
             let start = Instant::now();
             let text = blocking({ let wav = wav.clone(); move || brain::transcribe(&wav) }).await;
             let heard = start.elapsed();

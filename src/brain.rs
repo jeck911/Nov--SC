@@ -42,15 +42,15 @@ pub fn warm_up() {
     let _ = think(json!({ "messages": [{ "role": "system", "content": CHARACTER }, { "role": "user", "content": "Salut" }], "max_tokens": 1 }));
 }
 
-pub fn warm_up_ears() {
-    let _ = transcribe(&crate::listen::wav(&[0; 16_000]));
-}
+/// Mots du jeu donnés à Whisper, pour qu'il écrive « phares » et non « faches ».
+/// Aucun ordre ici : sur un simple bruit, Whisper peut recopier ce texte.
+const WORDS: &str = "Vocabulaire du vaisseau : feux, phares, train d'atterrissage, boucliers, quantum, propulseurs, mobiGlas.";
 
 /// Ce qui a été dit, ou rien si l'on n'entend pas de vraie phrase.
 pub fn transcribe(wav: &[u8]) -> Result<Option<String>, String> {
     const EDGE: &str = "----copilot-nova-7d1f";
     let mut body = Vec::with_capacity(wav.len() + 600);
-    for (name, value) in [("language", "fr"), ("response_format", "json")] {
+    for (name, value) in [("language", "fr"), ("response_format", "json"), ("prompt", WORDS)] {
         body.extend(format!("--{EDGE}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n").bytes());
     }
     body.extend(
@@ -72,7 +72,7 @@ pub fn transcribe(wav: &[u8]) -> Result<Option<String>, String> {
 fn real_speech(text: &str) -> Option<String> {
     let text = text.trim();
     let low = text.to_lowercase();
-    let invented = ["amara.org", "sous-titr", "merci d'avoir regardé"].iter().any(|s| low.contains(s));
+    let invented = ["amara.org", "sous-titr", "merci d'avoir regardé", "vocabulaire du vaisseau"].iter().any(|s| low.contains(s));
     (!invented && text.chars().filter(|c| c.is_alphabetic()).count() >= 2).then(|| text.to_owned())
 }
 
@@ -87,12 +87,8 @@ impl Chat {
         }
     }
 
-    /// La demande à envoyer. `fact` est la réponse exacte à une question reconnue.
-    pub fn request(&self, view: &View, simulated: bool, said: &str, fact: Option<&str>) -> Value {
-        let mut data = facts(view, simulated);
-        if let Some(fact) = fact {
-            data += &format!("\nRéponse exacte à la question du joueur, à redire avec tes mots sans changer les chiffres : {fact}");
-        }
+    pub fn request(&self, view: &View, simulated: bool, said: &str) -> Value {
+        let data = facts(view, simulated);
         let mut messages = vec![json!({ "role": "system", "content": CHARACTER })];
         for (said, reply) in &self.0 {
             messages.push(json!({ "role": "user", "content": said }));
@@ -211,7 +207,7 @@ mod tests {
         for i in 0..40 {
             chat.remember(&i.to_string(), "ok");
         }
-        let request = chat.request(&View::default(), true, "et toi ?", None);
+        let request = chat.request(&View::default(), true, "et toi ?");
         assert_eq!(request["messages"].as_array().unwrap().len(), 2 + MEMORY * 2);
     }
 }

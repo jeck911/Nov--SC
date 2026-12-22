@@ -5,6 +5,7 @@ use crate::view::View;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Info {
     Report, Shields, Hull, Fuel, Speed, Place, Contract, Health, Oxygen, Food, Balance, Crime, Quantum,
+    Faults, Weapons, Decoys,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -36,7 +37,7 @@ use Kind::{Act, Ask, Risky};
 pub const COMMANDS: &[Command] = &[
     c("wake", "Oui ?", &["Nova"], Kind::Wake),
     c("confirm", "", &["confirme", "je confirme", "oui confirme"], Kind::Confirm),
-    c("cancel", "Annulé.", &["annule", "laisse tomber", "non annule"], Kind::Cancel),
+    c("cancel", "C'est annulé.", &["annule", "laisse tomber", "non annule"], Kind::Cancel),
     // Vol
     c("ready", "Je prépare le vaisseau.", &["prépare le vaisseau", "prêt au vol", "démarre le vaisseau", "allume tout"], Act(&["v_flightready"])),
     c("gear_down", "Je sors le train.", &["sors le train", "sors les trains", "sors le train d'atterrissage", "sors les trains d'atterrissage", "sortir le train d'atterrissage", "sortir les trains d'atterrissage", "déploie le train d'atterrissage"], Act(&["v_deploy_landing_system"])),
@@ -46,21 +47,30 @@ pub const COMMANDS: &[Command] = &[
     c("docking", "Je demande l'amarrage.", &["demande l'amarrage", "demande à s'amarrer"], Act(&["v_toggle_docking_request"])),
     c("nav", "Je passe en navigation.", &["mode navigation", "passe en navigation", "passe en mode navigation", "mode nav"], Act(&["v_master_mode_set_nav"])),
     c("scm", "Je passe en mode combat.", &["mode combat", "passe en mode combat", "mode S C M", "passe en S C M"], Act(&["v_master_mode_set_scm"])),
+    c("stealth", "Je passe en mode furtif.", &["mode furtif", "passe en mode furtif", "active le mode furtif"], Act(&["v_master_mode_set_stealth"])),
     c("quantum", "Je commande le quantum.", &["engage le quantum", "lance le quantum", "saut quantum", "coupe le quantum", "arrête le quantum"], Act(&["v_toggle_qdrive_engagement"])),
     c("vtol_on", "J'active le mode vertical.", &["active le mode vertical", "active le vé tol", "décollage vertical"], Act(&["v_vtol_on"])),
     c("vtol_off", "Je coupe le mode vertical.", &["coupe le mode vertical", "coupe le vé tol"], Act(&["v_vtol_off"])),
-    c("decouple", "Vol découplé.", &["mode découplé", "découple le vaisseau", "active le mode découplé"], Act(&["v_ifcs_vector_decoupling_on"])),
-    c("couple", "Vol couplé.", &["mode couplé", "couple le vaisseau", "coupe le mode découplé"], Act(&["v_ifcs_vector_decoupling_off"])),
-    c("gsafe_on", "J'active la protection G.", &["active la protection G"], Act(&["v_ifcs_gsafe_on"])),
-    c("gsafe_off", "Je coupe la protection G.", &["coupe la protection G"], Act(&["v_ifcs_gsafe_off"])),
+    c("decouple", "Le vol est découplé.", &["mode découplé", "découple le vaisseau", "active le mode découplé"], Act(&["v_ifcs_vector_decoupling_on"])),
+    c("couple", "Le vol est à nouveau couplé.", &["mode couplé", "couple le vaisseau", "coupe le mode découplé"], Act(&["v_ifcs_vector_decoupling_off"])),
+    c("gsafe_on", "J'active la protection contre les G.", &["active la protection G"], Act(&["v_ifcs_gsafe_on"])),
+    c("gsafe_off", "Je coupe la protection contre les G.", &["coupe la protection G"], Act(&["v_ifcs_gsafe_off"])),
+    c("near_on", "J'active l'anticollision.", &["active l'anticollision", "active l'anti-collision"], Act(&["v_ifcs_proximity_assist_on"])),
+    c("near_off", "Je coupe l'anticollision.", &["coupe l'anticollision", "coupe l'anti-collision"], Act(&["v_ifcs_proximity_assist_off"])),
+    c("stable_on", "J'active la stabilité.", &["active la stabilité", "active la stabilisation"], Act(&["v_ifcs_stability_on"])),
+    c("stable_off", "Je coupe la stabilité.", &["coupe la stabilité", "coupe la stabilisation"], Act(&["v_ifcs_stability_off"])),
+    c("gravity_on", "Je compense la gravité.", &["compense la gravité", "active la compensation de gravité"], Act(&["v_ifcs_gravity_compensation_on"])),
+    c("gravity_off", "Je ne compense plus la gravité.", &["coupe la compensation de gravité"], Act(&["v_ifcs_gravity_compensation_off"])),
+    c("wind_on", "Je compense le vent.", &["compense le vent", "active la compensation du vent"], Act(&["v_ifcs_wind_compensation_on"])),
+    c("wind_off", "Je ne compense plus le vent.", &["coupe la compensation du vent"], Act(&["v_ifcs_wind_compensation_off"])),
     c("limiter_on", "J'active le limiteur.", &["active le limiteur", "active le limiteur de vitesse"], Act(&["v_ifcs_speed_limiter_on"])),
     c("limiter_off", "Je coupe le limiteur.", &["coupe le limiteur", "coupe le limiteur de vitesse"], Act(&["v_ifcs_speed_limiter_off"])),
     c("transform", "Je change la configuration.", &["transforme le vaisseau", "change la configuration", "déplie les ailes", "replie les ailes"], Act(&["v_transform_cycle"])),
-    c("ping", "Ping envoyé.", &["envoie un ping", "lance un ping", "ping radar", "balaie la zone"], Act(&["v_invoke_ping"])),
-    c("hail", "J'appelle la cible.", &["appelle la cible", "contacte la cible", "appelle ce vaisseau"], Act(&["v_target_hail"])),
+    c("ping", "J'envoie un signal radar.", &["envoie un ping", "lance un ping", "ping radar", "balaie la zone"], Act(&["v_invoke_ping"])),
+    c("hail", "Je contacte la cible.", &["appelle la cible", "contacte la cible", "appelle ce vaisseau"], Act(&["v_target_hail"])),
     // Feux, portes, énergie
-    c("lights_on", "J'allume les feux.", &["allume les feux", "allume les phares", "allume les lumières"], Act(&["v_lights_on"])),
-    c("lights_off", "J'éteins les feux.", &["éteins les feux", "éteins les phares", "éteins les lumières"], Act(&["v_lights_off"])),
+    c("lights_on", "J'allume les feux.", &["allume les feux", "allume les phares", "allume les lumières", "allumer les feux", "allumer les phares", "allumer les lumières"], Act(&["v_lights_on"])),
+    c("lights_off", "J'éteins les feux.", &["éteins les feux", "éteins les phares", "éteins les lumières", "éteindre les feux", "éteindre les phares", "éteindre les lumières", "coupe les feux", "coupe les phares", "coupe les lumières"], Act(&["v_lights_off"])),
     c("night_on", "Vision nocturne active.", &["active la vision nocturne"], Act(&["v_light_amplification_on"])),
     c("night_off", "Vision nocturne coupée.", &["coupe la vision nocturne"], Act(&["v_light_amplification_off"])),
     c("doors_open", "J'ouvre les portes.", &["ouvre les portes", "ouvre toutes les portes", "ouvre la rampe"], Risky(&["v_open_all_doors"])),
@@ -69,30 +79,34 @@ pub const COMMANDS: &[Command] = &[
     c("doors_unlock", "Je déverrouille les portes.", &["déverrouille les portes", "déverrouille le vaisseau"], Act(&["v_unlock_all_doors"])),
     c("power_on", "J'allume le vaisseau.", &["allume le vaisseau", "mets le courant"], Act(&["v_power_set_on"])),
     c("power_off", "Je coupe l'alimentation.", &["éteins le vaisseau", "coupe le courant"], Risky(&["v_power_set_off"])),
-    c("shields_on", "J'allume les boucliers.", &["allume les boucliers", "active les boucliers"], Act(&["v_power_set_shields_on"])),
-    c("shields_off", "Je coupe les boucliers.", &["coupe les boucliers", "éteins les boucliers"], Risky(&["v_power_set_shields_off"])),
+    c("shields_on", "J'allume le bouclier.", &["allume les boucliers", "active les boucliers"], Act(&["v_power_set_shields_on"])),
+    c("shields_off", "Je coupe le bouclier.", &["coupe les boucliers", "éteins les boucliers"], Risky(&["v_power_set_shields_off"])),
     c("weapons_on", "J'alimente les armes.", &["allume les armes", "alimente les armes"], Act(&["v_power_set_weapons_on"])),
     c("weapons_off", "Je coupe les armes.", &["coupe les armes", "éteins les armes"], Act(&["v_power_set_weapons_off"])),
     c("thrusters_on", "J'allume les propulseurs.", &["allume les moteurs", "allume les propulseurs"], Act(&["v_power_set_thrusters_on"])),
     c("thrusters_off", "Je coupe les propulseurs.", &["coupe les moteurs", "coupe les propulseurs"], Risky(&["v_power_set_thrusters_off"])),
     // Modes du siège
-    c("op_flight", "Mode vol.", &["mode vol", "passe en mode vol"], Act(&["v_set_flight_mode"])),
-    c("op_mining", "Mode minage.", &["mode minage", "passe en mode minage"], Act(&["v_set_mining_mode"])),
-    c("op_salvage", "Mode récupération.", &["mode récupération", "mode salvage", "passe en mode récupération"], Act(&["v_set_salvage_mode"])),
-    c("op_scan", "Mode scan.", &["mode scan", "passe en mode scan"], Act(&["v_set_scan_mode"])),
-    c("op_guns", "Mode armes.", &["mode armes", "passe en mode armes"], Act(&["v_set_guns_mode"])),
-    c("op_refuel", "Mode ravitaillement.", &["mode ravitaillement"], Act(&["v_set_refuel_mode"])),
+    c("op_flight", "Je passe en mode vol.", &["mode vol", "passe en mode vol"], Act(&["v_set_flight_mode"])),
+    c("op_mining", "Je passe en mode minage.", &["mode minage", "passe en mode minage"], Act(&["v_set_mining_mode"])),
+    c("op_salvage", "Je passe en mode récupération.", &["mode récupération", "mode salvage", "passe en mode récupération"], Act(&["v_set_salvage_mode"])),
+    c("op_scan", "Je passe en mode scan.", &["mode scan", "passe en mode scan"], Act(&["v_set_scan_mode"])),
+    c("op_guns", "Je passe aux armes.", &["mode armes", "passe en mode armes"], Act(&["v_set_guns_mode"])),
+    c("op_refuel", "Je passe en mode ravitaillement.", &["mode ravitaillement"], Act(&["v_set_refuel_mode"])),
+    c("op_next", "Je passe au mode suivant.", &["mode suivant", "passe au mode suivant", "change de mode"], Act(&["v_operator_mode_cycle_forward"])),
+    c("op_back", "Je reviens au mode précédent.", &["mode précédent", "reviens au mode précédent"], Act(&["v_operator_mode_cycle_back"])),
+    c("stagger_on", "Tes armes tirent l'une après l'autre.", &["tir alterné", "active le tir alterné", "passe en tir alterné"], Act(&["v_weapon_staggered_fire_on"])),
+    c("stagger_off", "Tes armes tirent toutes ensemble.", &["tir groupé", "active le tir groupé", "passe en tir groupé", "coupe le tir alterné"], Act(&["v_weapon_staggered_fire_off"])),
     c("scan", "Je lance l'analyse.", &["scanne la cible", "analyse la cible"], Act(&["v_scanning_trigger_scan"])),
     // Personnage
-    c("mobiglas", "mobiGlas.", &["ouvre le mobiglas", "ferme le mobiglas", "mobiglas"], Act(&["mobiglas"])),
-    c("map", "Carte stellaire.", &["ouvre la carte", "ferme la carte", "carte stellaire"], Act(&["v_starmap"])),
-    c("torch", "Lampe torche.", &["allume la lampe", "éteins la lampe", "lampe torche"], Act(&["toggle_flashlight"])),
-    c("helmet", "Casque.", &["mets le casque", "retire le casque", "enlève le casque"], Act(&["toggleEquipHelmet"])),
-    c("visor", "J'essuie la visière.", &["essuie la visière", "nettoie la visière"], Act(&["visor_wipe"])),
-    c("inventory", "Inventaire.", &["ouvre l'inventaire", "ferme l'inventaire"], Act(&["pc_pit_inventory"])),
+    c("mobiglas", "C'est fait pour le mobiGlas.", &["ouvre le mobiglas", "ferme le mobiglas", "mobiglas"], Act(&["mobiglas"])),
+    c("map", "C'est fait pour la carte stellaire.", &["ouvre la carte", "ferme la carte", "carte stellaire"], Act(&["v_starmap"])),
+    c("torch", "C'est fait pour la lampe torche.", &["allume la lampe", "éteins la lampe", "lampe torche"], Act(&["toggle_flashlight"])),
+    c("helmet", "Je m'occupe de ton casque.", &["mets le casque", "retire le casque", "enlève le casque"], Act(&["toggleEquipHelmet"])),
+    c("visor", "Je nettoie la visière.", &["essuie la visière", "nettoie la visière"], Act(&["visor_wipe"])),
+    c("inventory", "C'est fait pour l'inventaire.", &["ouvre l'inventaire", "ferme l'inventaire"], Act(&["pc_pit_inventory"])),
     c("wave", "Salut !", &["fais coucou", "dis bonjour"], Act(&["emote_wave"])),
     c("salute", "Je salue.", &["fais un salut", "salut militaire"], Act(&["emote_salute"])),
-    c("dance", "En piste.", &["danse"], Act(&["emote_dance"])),
+    c("dance", "Allez, en piste !", &["danse"], Act(&["emote_dance"])),
     // Urgence
     c("eject", "Éjection.", &["éjection", "éjecte-moi"], Risky(&["v_eject"])),
     c("exit", "Sortie d'urgence.", &["sortie d'urgence"], Risky(&["v_emergency_exit"])),
@@ -102,6 +116,9 @@ pub const COMMANDS: &[Command] = &[
     c("ask_report", "", &["fais-moi un rapport", "état du vaisseau", "quel est l'état du vaisseau", "rapport", "tout va bien"], Ask(Info::Report)),
     c("ask_shields", "", &["état des boucliers", "où en sont les boucliers", "niveau des boucliers"], Ask(Info::Shields)),
     c("ask_hull", "", &["état de la coque", "où en est la coque"], Ask(Info::Hull)),
+    c("ask_faults", "", &["qu'est-ce qui est en panne", "est-ce qu'il y a une panne", "qu'est-ce qu'il faut réparer", "état des systèmes"], Ask(Info::Faults)),
+    c("ask_weapons", "", &["état des armes", "où en sont les armes", "est-ce que les armes sont prêtes"], Ask(Info::Weapons)),
+    c("ask_decoys", "", &["combien de leurres", "il reste combien de leurres", "combien il reste de leurres"], Ask(Info::Decoys)),
     c("ask_fuel", "", &["niveau de carburant", "combien de carburant", "il reste combien de carburant", "état du carburant"], Ask(Info::Fuel)),
     c("ask_speed", "", &["quelle est la vitesse", "à quelle vitesse on va", "vitesse actuelle"], Ask(Info::Speed)),
     c("ask_place", "", &["où est-ce qu'on est", "où suis-je", "où on est"], Ask(Info::Place)),
@@ -117,9 +134,10 @@ pub const COMMANDS: &[Command] = &[
 pub const SURE: &str = "Action risquée. Dis « confirme » pour continuer.";
 pub const NOTHING: &str = "Il n'y a rien à confirmer.";
 pub const MISSING: &str = "Le jeu ne propose pas cette action.";
+pub const UNKNOWN_ORDER: &str = "Je n'ai pas compris cet ordre, alors je n'ai rien fait. Redis-le autrement ?";
 pub const NOT_CONNECTED: &str = "Connecte-moi d'abord au jeu.";
 pub const NO_ANSWER: &str = "Le jeu n'a pas répondu. Vérifie que « Game Telemetry Actions » est sur Yes.";
-pub const SAMPLE: &str = "Bonjour, je suis prêt.";
+pub const SAMPLE: &str = "Bonjour, tout est prêt.";
 
 pub fn find(id: &str) -> Option<&'static Command> {
     COMMANDS.iter().find(|c| c.id == id)
@@ -128,7 +146,7 @@ pub fn find(id: &str) -> Option<&'static Command> {
 /// Vrai pour une phrase écrite d'avance, donc sans donnée de jeu. Seules celles-là peuvent
 /// partir vers un service en ligne : la licence de CIG garde la télémétrie chez le joueur.
 pub fn is_fixed(text: &str) -> bool {
-    [SURE, NOTHING, MISSING, NOT_CONNECTED, NO_ANSWER, SAMPLE].contains(&text)
+    [SURE, NOTHING, MISSING, UNKNOWN_ORDER, NOT_CONNECTED, NO_ANSWER, SAMPLE].contains(&text)
         || COMMANDS.iter().any(|c| !c.reply.is_empty() && c.reply == text)
         || crate::actions::REPLIES.contains(&text)
 }
@@ -142,7 +160,7 @@ pub fn answer(info: Info, v: &View) -> String {
         Info::Report => {
             let mut parts = Vec::new();
             if let Some(s) = ship {
-                if let Some(h) = s.hull { parts.push(format!("Coque à {}.", pct(h))); }
+                if let Some(h) = s.hull { parts.push(format!("La coque est à {}.", pct(h))); }
                 if let Some(h) = s.hydrogen { parts.push(format!("Hydrogène à {}.", pct(h))); }
             } else if let Some(h) = v.health {
                 parts.push(format!("Santé à {}.", pct(h)));
@@ -160,17 +178,41 @@ pub fn answer(info: Info, v: &View) -> String {
             Some(s) => {
                 let names: &[&str] = match s.shields.len() {
                     0 => return unknown(),
-                    1 => &["Bouclier"],
-                    2 => &["Avant", "arrière"],
-                    _ => &["Avant", "arrière", "gauche", "droite"],
+                    1 => &["Le bouclier est à"],
+                    2 => &["À l'avant", "à l'arrière"],
+                    _ => &["À l'avant", "à l'arrière", "à gauche", "à droite"],
                 };
                 names.iter().zip(&s.shields).map(|(n, x)| format!("{n} {}", pct(*x))).collect::<Vec<_>>().join(", ") + "."
             }
         },
-        Info::Hull => ship.map_or_else(aboard, |s| s.hull.map_or_else(unknown, |h| format!("Coque à {}.", pct(h)))),
+        Info::Hull => ship.map_or_else(aboard, |s| s.hull.map_or_else(unknown, |h| format!("La coque est à {}.", pct(h)))),
         Info::Fuel => ship.map_or_else(aboard, |s| match (s.hydrogen, s.quantum_fuel) {
             (Some(h), Some(q)) => format!("Hydrogène à {}, quantum à {}.", pct(h), pct(q)),
             (Some(h), None) => format!("Hydrogène à {}.", pct(h)),
+            _ => unknown(),
+        }),
+        Info::Faults => ship.map_or_else(aboard, |s| match &s.faults {
+            None => unknown(),
+            Some(f) if f.is_empty() => "Rien n'est en panne.".into(),
+            Some(f) => {
+                let list = |major| f.iter().filter(|x| x.major == major).map(|x| x.name.to_lowercase()).collect::<Vec<_>>().join(", ");
+                [("En panne", list(true)), ("Un peu abîmé", list(false))].into_iter().filter(|(_, l)| !l.is_empty()).map(|(t, l)| format!("{t} : {l}.")).collect::<Vec<_>>().join(" ")
+            }
+        }),
+        Info::Weapons => ship.map_or_else(aboard, |s| {
+            let (ready, all) = s.weapons.iter().fold((0, 0), |(r, n), a| (r + a.ready, n + a.count));
+            match (ready, all) {
+                (_, 0) => unknown(),
+                (r, n) if r == n => "Toutes tes armes sont prêtes à tirer.".into(),
+                (0, _) => "Aucune arme n'est prête à tirer.".into(),
+                (1, n) => format!("Une seule arme est prête à tirer, sur {n}."),
+                (r, n) => format!("{r} armes sont prêtes à tirer, sur {n}."),
+            }
+        }),
+        Info::Decoys => ship.map_or_else(aboard, |s| match (s.decoys, s.noise) {
+            (Some(d), Some(n)) => format!("Il reste {d} leurres et {n} brouillages."),
+            (Some(d), None) => format!("Il reste {d} leurres."),
+            (None, Some(n)) => format!("Il reste {n} brouillages."),
             _ => unknown(),
         }),
         Info::Speed => ship.map_or_else(aboard, |s| s.speed.map_or_else(unknown, |x| format!("{} mètres par seconde.", x.round()))),
@@ -197,10 +239,22 @@ pub fn answer(info: Info, v: &View) -> String {
             (_, n) => format!("Tu as un CrimeStat de {n}."),
         },
         Info::Quantum => ship.map_or_else(aboard, |s| match (&s.destination, s.eta) {
-            (Some(d), Some(e)) => format!("Arrivée à {d} dans {} secondes.", e.round()),
+            (Some(d), Some(e)) => format!("Arrivée à {d} dans {}.", spoken_time(e)),
+            (None, Some(e)) => format!("Arrivée dans {}.", spoken_time(e)),
             (Some(d), None) => format!("Destination {d}, {}.", s.quantum.to_lowercase()),
             _ => format!("Quantum : {}.", s.quantum.to_lowercase()),
         }),
+    }
+}
+
+/// « 1 minute et 35 secondes », pour la voix.
+fn spoken_time(seconds: f32) -> String {
+    let s = seconds.round().max(0.) as u32;
+    let unit = |n: u32, name: &str| format!("{n} {name}{}", if n > 1 { "s" } else { "" });
+    match (s / 60, s % 60) {
+        (0, s) => unit(s, "seconde"),
+        (m, 0) => unit(m, "minute"),
+        (m, s) => format!("{} et {}", unit(m, "minute"), unit(s, "seconde")),
     }
 }
 
@@ -231,7 +285,44 @@ const AFTER: [&str; 5] = ["nova", "s il te plait", "merci", "maintenant", "stp"]
 
 /// La commande dite dans une phrase écrite. Seules les politesses autour sont acceptées :
 /// « tu crois que je dois sortir le train ? » reste une question.
+/// Un ordre peut suivre une remarque : « Il fait jour. Éteins les feux. »
 pub fn spoken(text: &str) -> Option<&'static Command> {
+    exact(text).or_else(|| {
+        parts(text).into_iter().rev().filter_map(exact).find(|c| matches!(c.kind, Kind::Act(_) | Kind::Risky(_)))
+    })
+}
+
+/// Vrai si le joueur donne un ordre que Nova n'a pas reconnu. L'IA ne doit pas y répondre :
+/// elle pourrait dire que c'est fait alors que rien n'est parti.
+pub fn unknown_order(text: &str) -> bool {
+    std::iter::once(text).chain(parts(text)).any(|part| {
+        let part = plain(part);
+        let mut rest = part.as_str();
+        while let Some(shorter) = BEFORE.iter().find_map(|p| rest.strip_prefix(p)?.strip_prefix(' ')) {
+            rest = shorter;
+        }
+        rest.split(' ').next().is_some_and(|verb| ORDERS.contains(&verb))
+    })
+}
+
+const ORDERS: [&str; 46] = [
+    "allume", "allumer", "eteins", "eteindre", "eteint", "coupe", "couper", "active", "activer", "desactive", "desactiver",
+    "sors", "sortir", "rentre", "rentrer", "ouvre", "ouvrir", "ferme", "fermer", "verrouille", "verrouiller", "deverrouille",
+    "deverrouiller", "demarre", "demarrer", "arrete", "arreter", "lance", "lancer", "engage", "engager", "passe", "passer",
+    "mets", "mettre", "enleve", "enlever", "retire", "largue", "larguer", "deploie", "deployer", "contacte", "contacter",
+    "augmente", "baisse",
+];
+
+/// Les phrases sans point d'interrogation, et leur fin après la dernière virgule.
+fn parts(text: &str) -> Vec<&str> {
+    text.split_inclusive(['.', '!', '?', ';', '…'])
+        .filter(|s| !s.trim_end().ends_with('?'))
+        .flat_map(|s| [Some(s), s.rsplit_once(',').map(|(_, end)| end)])
+        .flatten()
+        .collect()
+}
+
+fn exact(text: &str) -> Option<&'static Command> {
     let text = plain(text);
     let mut rest = text.as_str();
     loop {

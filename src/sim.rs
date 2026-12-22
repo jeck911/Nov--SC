@@ -21,6 +21,7 @@ pub fn offered() -> Vec<String> {
 
 pub struct Sim {
     pub aboard: bool,
+    pub health: f32,
     clock: f32,
     ready: bool,
     gear: bool,
@@ -34,6 +35,7 @@ impl Sim {
     pub fn new(now_ms: i64) -> Self {
         Self {
             aboard: true,
+            health: 100.0,
             clock: 0.0,
             ready: true,
             gear: false,
@@ -103,12 +105,10 @@ impl Sim {
             game: Some(GameFrame { state: GameState::InGame.into(), ..Default::default() }),
             actor: Some(ActorFrame {
                 vitals: Some(ActorVitals {
-                    health: gauge(100.0, 100.0),
+                    health: gauge(self.health, 100.0),
                     oxygen: gauge(if self.aboard { 98.0 } else { 87.0 }, 100.0),
                     hunger: gauge(72.0, 100.0),
                     thirst: gauge(if self.aboard { 64.0 } else { 31.0 }, 100.0),
-                    body_temperature: gauge(36.8, 42.0),
-                    heart_rate: 78.0 + 6.0 * wave,
                     gravity: 1.0,
                     pressure: 1.0,
                     ..Default::default()
@@ -116,6 +116,7 @@ impl Sim {
                 state: Some(ActorState {
                     locomotion: locomotion.into(),
                     uec_balance: 248_500,
+                    operator_mode: self.aboard.then_some(ActorOperatorMode::Combat.into()),
                     location: Some(ActorLocation {
                         hierarchy: if self.aboard {
                             vec![place("Stanton"), place("ArcCorp")]
@@ -133,6 +134,23 @@ impl Sim {
                     ..Default::default()
                 }),
             }),
+            weapons: self.aboard.then(|| WeaponsFrame {
+                countermeasures: vec![
+                    Countermeasures { r#type: countermeasures::CountermeasureType::Decoy.into(), amount: 48 },
+                    Countermeasures { r#type: countermeasures::CountermeasureType::Noise.into(), amount: 6 },
+                ],
+                settings: Some(WeaponsSettings::default()),
+                preset_name: "All Weapons".into(),
+                weapons: (0..4)
+                    .map(|i| WeaponState {
+                        name: if i < 2 { "Canon laser d'essai" } else { "Mitrailleuse d'essai" }.into(),
+                        is_powered: true,
+                        ready_to_fire: i > 0,
+                        contained_in_preset: true,
+                    })
+                    .collect(),
+                ..Default::default()
+            }),
             vehicle: self.aboard.then(|| VehicleFrame { state: Some(self.vehicle(wave)) }),
             ..Default::default()
         }
@@ -146,23 +164,35 @@ impl Sim {
         };
         VehicleState {
             name: "Vaisseau d'essai".into(),
+            manufacturer: "Chantier Nova".into(),
             r#type: VehicleType::Spaceship.into(),
             lights_enabled: self.lights,
             flight: Some(VehicleFlight {
                 state: Some(VehicleFlightState { gear: Some(gear.into()), ..Default::default() }),
                 instruments: Some(VehicleFlightInstruments {
                     speed: 182.0 + 20.0 * wave,
+                    altitude: Some(2_100.0),
+                    radar_altitude: 1_800.0 + 60.0 * wave,
                     hydrogen_fuel: 0.74,
                     quantum_fuel: Some(0.61),
                     ..Default::default()
                 }),
                 ..Default::default()
             }),
+            annunciators: Some(VehicleAnnunciator::default()),
             power: Some(VehiclePowerState {
                 powerplants: self.ready,
                 engines: self.ready,
                 shield_generators: true,
+                weapons: !self.nav,
+                coolers: self.ready,
+                sensors: self.ready,
+                life_support: true,
                 ..Default::default()
+            }),
+            doors: Some(VehicleDoorState {
+                open_state: vehicle_door_state::DoorOpenState::Closed.into(),
+                lock_state: vehicle_door_state::DoorLockState::Locked.into(),
             }),
             shields: Some(VehicleShields {
                 level: 0.8,
@@ -180,6 +210,7 @@ impl Sim {
                     display_name: "Area18".into(),
                 }),
                 eta_seconds: self.quantum.then_some(95.0),
+                remaining_distance_m: self.quantum.then_some(18_400_000_000.0),
                 ..Default::default()
             }),
             ..Default::default()

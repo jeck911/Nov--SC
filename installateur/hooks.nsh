@@ -21,10 +21,13 @@
   ${EndIf}
 !macroend
 
-; A la desinstallation (pas pendant une mise a jour), efface aussi les modeles telecharges.
+; A la desinstallation (pas pendant une mise a jour), propose d'effacer aussi les modeles telecharges.
+; Une nouvelle version installee a la main peut desinstaller l'ancienne d'abord : il faut pouvoir les garder.
 !macro NSIS_HOOK_POSTUNINSTALL
   ${If} $UpdateMode <> 1
+    MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "Effacer aussi la voix et l'IA telechargees (jusqu'a 3,8 Go) ? Reponds Non si tu vas reinstaller Nova." /SD IDYES IDNO garder
     RMDir /r "$INSTDIR\moteurs"
+    garder:
     RMDir "$INSTDIR"
   ${EndIf}
 !macroend

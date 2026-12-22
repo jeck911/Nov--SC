@@ -632,7 +632,6 @@ socket2 0.6.7 (MIT OR Apache-2.0) https://github.com/rust-lang/socket2
 stable_deref_trait 1.2.1 (MIT OR Apache-2.0) https://github.com/storyyeller/stable_deref_trait
 string_cache 0.11.0 (MIT OR Apache-2.0) https://github.com/servo/string-cache
 tendril 0.5.1 (MIT OR Apache-2.0) https://github.com/servo/html5ever
-unicode-normalization 0.1.26 ((MIT OR Apache-2.0) AND Unicode-3.0) https://github.com/unicode-rs/unicode-normalization
 unicode-segmentation 1.14.0 (MIT OR Apache-2.0) https://github.com/unicode-rs/unicode-segmentation
 url 2.5.9 (MIT OR Apache-2.0) https://github.com/servo/rust-url
 uuid 1.29.3 (Apache-2.0 OR MIT) https://github.com/uuid-rs/uuid
@@ -3774,7 +3773,6 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
 
 ==============================================================================
 ctor 1.0.15 (Apache-2.0 OR MIT) https://github.com/mmastrac/linktime
-tinyvec 1.13.3 (Zlib OR Apache-2.0 OR MIT) https://github.com/Lokathor/tinyvec
 ------------------------------------------------------------------------------
 Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
 
@@ -5905,7 +5903,6 @@ DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
 heck 0.5.0 (MIT OR Apache-2.0) https://github.com/withoutboats/heck
-unicode-normalization 0.1.26 ((MIT OR Apache-2.0) AND Unicode-3.0) https://github.com/unicode-rs/unicode-normalization
 unicode-segmentation 1.14.0 (MIT OR Apache-2.0) https://github.com/unicode-rs/unicode-segmentation
 ------------------------------------------------------------------------------
 Copyright (c) 2015 The Rust Project Developers
@@ -8057,12 +8054,9 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
   defined by the Mozilla Public License, v. 2.0.
 
 ==============================================================================
-ort 2.0.0-rc.15 (MIT OR Apache-2.0) https://github.com/pykeio/ort
-ort-sys 2.0.0-rc.15 (MIT OR Apache-2.0) https://github.com/pykeio/ort
 serialize-to-javascript 0.1.2 (MIT OR Apache-2.0) https://github.com/chippers/serialize-to-javascript
 serialize-to-javascript-impl 0.1.2 (MIT OR Apache-2.0) https://github.com/chippers/serialize-to-javascript
 siphasher 1.0.5 (MIT OR Apache-2.0) https://github.com/jedisct1/rust-siphash
-tinyvec 1.13.3 (Zlib OR Apache-2.0 OR MIT) https://github.com/Lokathor/tinyvec
 ureq 3.6.0 (MIT OR Apache-2.0) https://github.com/algesten/ureq
 ureq-proto 0.7.2 (MIT OR Apache-2.0) https://github.com/algesten/ureq-proto
 utf8_iter 1.1.0 (Apache-2.0 OR MIT) https://github.com/hsivonen/utf8_iter
@@ -8270,33 +8264,6 @@ Apache License
    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
    See the License for the specific language governing permissions and
    limitations under the License.
-
-==============================================================================
-ort 2.0.0-rc.15 (MIT OR Apache-2.0) https://github.com/pykeio/ort
-ort-sys 2.0.0-rc.15 (MIT OR Apache-2.0) https://github.com/pykeio/ort
-------------------------------------------------------------------------------
-MIT License
-
-Copyright (c) 2023-2026 pyke.io
-Copyright (c) 2020 Nicolas Bigaouette
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
 
 ==============================================================================
 phf 0.14.0 (MIT) https://github.com/rust-phf/rust-phf
@@ -9759,21 +9726,6 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ==============================================================================
-tinyvec 1.13.3 (Zlib OR Apache-2.0 OR MIT) https://github.com/Lokathor/tinyvec
-------------------------------------------------------------------------------
-Copyright (c) 2019 Daniel "Lokathor" Gee.
-
-This software is provided 'as-is', without any express or implied warranty. In no event will the authors be held liable for any damages arising from the use of this software.
-
-Permission is granted to anyone to use this software for any purpose, including commercial applications, and to alter it and redistribute it freely, subject to the following restrictions:
-
-1. The origin of this software must not be misrepresented; you must not claim that you wrote the original software. If you use this software in a product, an acknowledgment in the product documentation would be appreciated but is not required.
-
-2. Altered source versions must be plainly marked as such, and must not be misrepresented as being the original software.
-
-3. This notice may not be removed or altered from any source distribution.
-
-==============================================================================
 tokio 1.55.0 (MIT) https://github.com/tokio-rs/tokio
 tokio-stream 0.1.19 (MIT) https://github.com/tokio-rs/tokio
 tokio-util 0.7.20 (MIT) https://github.com/tokio-rs/tokio
@@ -10172,7 +10124,6 @@ SOFTWARE.
 
 ==============================================================================
 unicode-ident 1.0.27 ((MIT OR Apache-2.0) AND Unicode-3.0) https://github.com/dtolnay/unicode-ident
-unicode-normalization 0.1.26 ((MIT OR Apache-2.0) AND Unicode-3.0) https://github.com/unicode-rs/unicode-normalization
 ------------------------------------------------------------------------------
 UNICODE LICENSE V3
 

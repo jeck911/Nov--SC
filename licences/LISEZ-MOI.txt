@@ -7,9 +7,9 @@ Aide et vie privée : https://discord.gg/9xQUyYUkmh
 
 Ce que Nova utilise :
 - SDK Star Citizen de CIG : dossier « sdk » ici.
-- Supertonic 3 (voix, OpenRAIL-M, avec des usages interdits listés dans son
-  « Attachment A », que chaque utilisateur doit respecter) et ONNX Runtime (MIT) :
-  dossier « moteurs/voix ».
+- Pocket TTS de Kyutai (voix ; programme MIT, modèle français CC BY 4.0) :
+  dossier « moteurs/voix ». Les trois voix de Nova sont inventées, créées avec
+  Qwen3-TTS (Apache 2.0).
 - Qwen3 4B (IA, Apache 2.0) et llama.cpp (MIT) : dossier « moteurs/ia ».
 - Whisper et whisper.cpp (écoute, MIT) : dossier « moteurs/ecoute ».
 - Bibliothèques Rust : « Bibliotheques Rust.txt ».

@@ -1,4 +1,4 @@
-//! Les moteurs fournis avec Nova : l'IA (llama.cpp) et l'écoute (whisper.cpp).
+//! Les moteurs fournis avec Nova : l'IA (llama.cpp), l'écoute (whisper.cpp) et la voix (voir `tts.rs`).
 //! Nova les lance sans fenêtre, sur ce PC seulement, et Windows les arrête avec elle.
 
 use std::{
@@ -17,6 +17,7 @@ use windows::Win32::{
         AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation, SetInformationJobObject,
         JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
     },
+    System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX},
 };
 
 const NO_WINDOW: u32 = 0x0800_0000;
@@ -27,6 +28,15 @@ pub fn folder(name: &str) -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
     let depth = if cfg!(test) { 8 } else { 4 };
     exe.ancestors().skip(1).take(depth).map(|p| p.join("moteurs").join(name)).find(|p| p.is_dir())
+}
+
+/// La mémoire libre du PC, en octets.
+pub fn free_memory() -> u64 {
+    let mut state = MEMORYSTATUSEX { dwLength: size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
+    match unsafe { GlobalMemoryStatusEx(&mut state) } {
+        Ok(()) => state.ullAvailPhys,
+        Err(_) => u64::MAX,
+    }
 }
 
 /// La moitié des cœurs au plus : le jeu garde le reste.
@@ -46,7 +56,8 @@ pub static MIND: Motor = Motor {
     folder: "ia",
     program: "llama-server.exe",
     model: "gguf",
-    options: &["--ctx-size", "4096", "--parallel", "1", "--no-webui"],
+    // Sans réserve d'anciennes conversations (8 Go possibles), ni copie du modèle gardée en mémoire : 0,6 Go au lieu de 3,7.
+    options: &["--ctx-size", "4096", "--parallel", "1", "--no-webui", "--cache-ram", "0", "--load-mode", "none"],
     running: Mutex::new(None),
 };
 pub static EARS: Motor = Motor {
@@ -58,6 +69,14 @@ pub static EARS: Motor = Motor {
 };
 
 impl Motor {
+    /// Arrête le moteur et rend sa mémoire.
+    pub fn stop(&self) {
+        if let Some((mut child, _)) = self.running.lock().ok().and_then(|mut r| r.take()) {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+
     /// L'adresse du moteur, démarré si besoin. Bloquant pendant le chargement.
     pub fn address(&self) -> Result<String, String> {
         let mut running = self.running.lock().map_err(|e| e.to_string())?;
@@ -67,19 +86,9 @@ impl Motor {
             }
         }
         *running = None;
-        let (mut child, port) = self.start()?;
-        let address = format!("http://127.0.0.1:{port}");
-        let ping: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(2))).build().into();
-        let start = Instant::now();
-        while ping.get(format!("{address}/health")).call().is_err() {
-            if !matches!(child.try_wait(), Ok(None)) || start.elapsed() > PATIENCE {
-                let _ = child.kill();
-                return Err(format!("{} n'a pas démarré.", self.program));
-            }
-            std::thread::sleep(Duration::from_millis(100));
-        }
+        let (child, port) = self.start()?;
         *running = Some((child, port));
-        Ok(address)
+        Ok(format!("http://127.0.0.1:{port}"))
     }
 
     fn start(&self) -> Result<(Child, u16), String> {
@@ -89,21 +98,37 @@ impl Motor {
             .filter_map(|f| Some(f.ok()?.path()))
             .find(|p| p.extension().is_some_and(|x| x == self.model))
             .ok_or_else(|| format!("Le modèle manque dans « moteurs/{} ».", self.folder))?;
-        // Un port libre, choisi par Windows.
-        let port = TcpListener::bind("127.0.0.1:0").and_then(|l| l.local_addr()).map_err(|e| e.to_string())?.port();
-        let child = Command::new(folder.join(self.program))
+        let mut command = Command::new(folder.join(self.program));
+        command
             .current_dir(&folder)
             .arg("--model").arg(model)
-            .args(["--host", "127.0.0.1", "--port", &port.to_string(), "--threads", &threads().to_string()])
+            .args(["--threads", &threads().to_string()])
             .args(self.options)
-            .env("LLAMA_API_KEY", secret())
-            .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())
-            .creation_flags(NO_WINDOW)
-            .spawn()
-            .map_err(|e| format!("{} : {e}", self.program))?;
-        leash(&child);
-        Ok((child, port))
+            .env("LLAMA_API_KEY", secret());
+        launch(command, self.program)
     }
+}
+
+/// Lance un moteur sans fenêtre, sur un port libre de ce PC, et attend qu'il réponde.
+pub fn launch(mut command: Command, name: &str) -> Result<(Child, u16), String> {
+    let port = TcpListener::bind("127.0.0.1:0").and_then(|l| l.local_addr()).map_err(|e| e.to_string())?.port();
+    let mut child = command
+        .args(["--host", "127.0.0.1", "--port", &port.to_string()])
+        .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())
+        .creation_flags(NO_WINDOW)
+        .spawn()
+        .map_err(|e| format!("{name} : {e}"))?;
+    leash(&child);
+    let ping: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(2))).build().into();
+    let start = Instant::now();
+    while ping.get(format!("http://127.0.0.1:{port}/health")).call().is_err() {
+        if !matches!(child.try_wait(), Ok(None)) || start.elapsed() > PATIENCE {
+            let _ = child.kill();
+            return Err(format!("{name} n'a pas démarré."));
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    Ok((child, port))
 }
 
 /// Un mot de passe tiré à chaque lancement : une page web ne peut pas utiliser l'IA à l'insu du joueur.

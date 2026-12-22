@@ -75,7 +75,8 @@ function askPhrase() {
 // Tant que tu n'as rien choisi, Nova prend sa voix intégrée dès qu'elle est téléchargée.
 async function preferLocal() {
   if (prefs.chosen && prefs.engine !== 'nova') return;
-  try { await invoke('voices', { engine: 'nova' }); prefs.engine = 'nova'; prefs.voice.nova ||= 'F4'; prefs.chosen = true; save(); }
+  const kept = ['douce', 'vive', 'homme'].includes(prefs.voice.nova) ? prefs.voice.nova : 'douce';
+  try { await invoke('voices', { engine: 'nova', voice: kept }); prefs.engine = 'nova'; prefs.voice.nova = kept; prefs.chosen = true; save(); }
   catch { /* Pas encore là : la voix de Windows en attendant. */ }
 }
 let playing = null, turn = 0, lastAlert = { key: '', at: 0 };
@@ -100,7 +101,7 @@ async function speak(message) {
   catch (error) { audio = await otherLocal(ask); if (!audio) {
     $('voice-error').textContent = String(error);
     if (prefs.engine === 'windows') return;
-    if (!warned) { warned = true; note(`Voix Windows en secours. ${error}`); }
+    if (!warned) { warned = true; say(`Voix Windows en secours. ${error}`, 'clin'); }
     audio = await ask('windows').catch(() => null); // Secours : la voix de Windows.
   } }
   while (listening) await new Promise(done => setTimeout(done, 50)); // Nova ne parle pas en même temps que toi.
@@ -139,92 +140,79 @@ async function listVoices() {
   } catch (error) { $('voice-error').textContent = String(error); }
 }
 
-// Flux : les alertes en cours, puis ce qui vient de se passer.
-const past = [];
-// Une action répétée reste sur une seule ligne, avec un compteur.
-function note(message) {
-  if (past[0]?.message === message) { past[0].times++; past[0].when = clock(); }
-  else past.unshift({ message, times: 1, when: clock() });
-  past.length = Math.min(past.length, 8);
-  return past[0];
-}
-const clock = () => new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
-function drawFeed(alerts, calm) {
-  const rows = [
-    ...alerts.map(a => ({ text: a.text, when: 'Alerte', kind: a.urgent ? 'urgent' : 'warn' })),
-    // Ce que Nova est en train de dire n'est pas répété ici.
-    ...past.filter(p => p !== reply?.entry).map(p => ({ text: p.times > 1 ? `${p.message} (×${p.times})` : p.message, when: p.when, kind: '' })),
-  ].slice(0, 7);
-  if (!rows.length) rows.push({ text: calm, when: '', kind: '' });
-  fill($('feed'), rows.map((r, i) => ({ ...r, id: i })), () => {
-    const li = document.createElement('li');
-    li.append(document.createElement('span'), document.createElement('small'));
-    return li;
-  }, (li, r) => { text(li.firstChild, r.text); text(li.lastChild, r.when); li.className = r.kind; });
-}
-
 function say(message, mood = 'normal', heard = '') {
-  const entry = note(heard ? `« ${heard} » : ${message}` : message);
-  reply = { message, entry, mood, heard, until: Date.now() + Math.max(mood === 'reflechit' || mood === 'clin' ? 8000 : 4000, message.length * 90) }; }
+  reply = { message, mood, heard, until: Date.now() + Math.max(mood === 'reflechit' || mood === 'clin' ? 8000 : 6000, message.length * 90) };
+}
 
-function makeGauge() {
+// Vert, jaune, orange puis rouge : les mêmes paliers que les blessures.
+const shade = level => level == null ? '' : level >= .8 ? 'l4' : level >= .5 ? 'l3' : level >= .25 ? 'l2' : 'l1';
+// Une ligne : nom, barre, pourcentage.
+function makeBar() {
   const el = document.createElement('div');
-  el.innerHTML = '<div class="ring"><svg viewBox="0 0 78 78" aria-hidden="true"><circle cx="39" cy="39" r="34"/><circle class="val" cx="39" cy="39" r="34" pathLength="100"/></svg><strong></strong></div><span></span>';
+  el.innerHTML = '<span></span><i><b></b></i><strong></strong>';
   return el;
 }
-function updateGauge(el, g) {
+function updateBar(el, g) {
   text(el.querySelector('span'), g.name);
   text(el.querySelector('strong'), pct(g.value));
-  const ring = el.querySelector('.val');
-  ring.setAttribute('stroke-dasharray', `${(g.value ?? 0) * 100} 200`);
-  ring.style.visibility = g.value ? '' : 'hidden';
-  el.className = g.value != null && g.value < g.low ? 'low' : '';
+  el.querySelector('b').style.width = `${(g.value ?? 0) * 100}%`;
+  el.className = shade(g.value);
 }
+// Une jauge ronde : icône au centre, pourcentage dessous.
+const DIALS = {
+  health: 'M12 5v14M5 12h14',
+  oxygen: 'M12 4v8M12 9c-1 3-2 3-3 3M12 9c1 3 2 3 3 3M9 7c-4 1-6 6-6 11 0 3 6 2 6-1zM15 7c4 1 6 6 6 11 0 3-6 2-6-1z',
+  thirst: 'M12 3c4 5 6 8 6 11a6 6 0 0 1-12 0c0-3 2-6 6-11z',
+  hunger: 'M7 3v7a2.5 2.5 0 0 0 5 0V3M9.5 12v9M17 21V3c-3 2-3 7-3 10h3',
+};
+function makeDial(g) {
+  const el = document.createElement('div'), ring = 'M23.2 90.9A48 48 0 1 1 96.8 90.9';
+  el.innerHTML = `<svg viewBox="0 0 120 106" aria-hidden="true"><path class="track" d="${ring}"/><path class="val" pathLength="100" d="${ring}"/><path class="ico" transform="translate(36 34) scale(2)" d="${DIALS[g.id]}"/></svg><strong></strong><span></span>`;
+  return el;
+}
+function updateDial(el, g) {
+  text(el.querySelector('span'), g.name);
+  text(el.querySelector('strong'), pct(g.value));
+  const val = el.querySelector('.val');
+  val.setAttribute('stroke-dasharray', `${(g.value ?? 0) * 100} 200`);
+  val.style.visibility = g.value ? '' : 'hidden';
+  el.className = shade(g.value);
+}
+// Dans l'ordre donné par le jeu.
+const SYSTEMS = ['Armes', 'Moteurs', 'Boucliers', 'Refroidissement', 'Radar', 'Air à bord'];
 function makeFact() {
   const el = document.createElement('div');
   el.append(document.createElement('span'), document.createElement('strong'));
   return el;
 }
-function updateFact(el, f) { text(el.firstChild, f.name); text(el.lastChild, f.value); }
+function updateFact(el, f) { text(el.firstChild, f.name); text(el.lastChild, f.value); el.lastChild.className = f.tone ?? ''; }
 
-// Une, deux ou quatre faces, dans l'ordre du jeu : avant, arrière, gauche, droite.
-const LAYOUT = {
-  1: [['Bouclier', -89.9, 269.9, 250, 48]],
-  2: [['Avant', -172, -8, 250, 48], ['Arrière', 172, 8, 250, 472]],
-  4: [['Avant', -132, -48, 250, 48], ['Arrière', 132, 48, 250, 472], ['Gauche', 138, 222, 36, 240], ['Droite', 42, -42, 464, 240]],
-};
-function arc(from, to) {
-  const at = deg => { const a = deg * Math.PI / 180; return `${250 + 166 * Math.cos(a)} ${250 + 166 * Math.sin(a)}`; };
-  return `M${at(from)}A166 166 0 ${Math.abs(to - from) > 180 ? 1 : 0} ${to > from ? 1 : 0} ${at(to)}`;
-}
-function drawShields(faces) {
-  const layout = LAYOUT[faces.length] ?? [];
-  const arcs = $('shields'), labels = $('shield-text');
-  if (arcs.dataset.n !== String(faces.length)) {
-    arcs.dataset.n = faces.length;
-    arcs.replaceChildren(...layout.flatMap(([, from, to]) => ['#123a5a', ''].map(color => {
-      const p = document.createElementNS(SVG, 'path');
-      p.setAttribute('d', arc(from, to));
-      p.setAttribute('pathLength', 100);
-      if (color) p.setAttribute('stroke', color);
-      return p;
-    })));
-    labels.replaceChildren(...layout.flatMap(([name, , , x, y]) => [['big', x, y, ''], ['small', x, y + 20, name]].map(([cls, tx, ty, t]) => {
-      const el = document.createElementNS(SVG, 'text');
-      el.setAttribute('class', cls); el.setAttribute('x', tx); el.setAttribute('y', y > 400 ? ty - 6 : ty - 14);
-      el.textContent = t;
-      return el;
-    })));
+// Quatre plaques autour du vaisseau, dans l'ordre du jeu : avant, arrière, gauche, droite.
+const PLATES = [
+  ['M172 44Q320 12 468 44L454 92Q320 64 186 92Z', 320, 60],
+  ['M186 398Q320 426 454 398L468 446Q320 478 172 446Z', 320, 445],
+  ['M112 88C56 180 56 300 112 392L134 306C122 262 122 218 134 174Z', 98, 246],
+  ['M528 88C584 180 584 300 528 392L506 306C518 262 518 218 506 174Z', 542, 246],
+];
+// Un bouclier d'un seul tenant entoure tout le vaisseau : quatre plaques, un seul chiffre.
+const faceOf = (faces, i) => faces.length === 1 ? 0 : i < faces.length ? i : -1;
+function drawShields(faces, on) {
+  const plates = $('shields'), labels = $('shield-text');
+  if (!plates.children.length) {
+    plates.append(...PLATES.map(([d]) => { const el = document.createElementNS(SVG, 'path'); el.setAttribute('d', d); return el; }));
+    labels.append(...PLATES.map(([, x, y]) => { const el = document.createElementNS(SVG, 'text'); el.setAttribute('x', x); el.setAttribute('y', y); return el; }));
   }
-  layout.forEach((_, i) => {
-    const level = faces[i], low = level < .5, bar = arcs.children[i * 2 + 1], label = labels.children[i * 2];
-    bar.setAttribute('stroke', low ? '#ff9d5c' : '#35d6ff');
-    bar.setAttribute('stroke-dasharray', `${level * 100} 200`);
-    bar.style.visibility = level > .005 ? '' : 'hidden';
-    text(label, pct(level));
-    label.setAttribute('class', low ? 'big low' : 'big');
+  PLATES.forEach((_, i) => {
+    const face = faceOf(faces, i), level = faces[face], alive = on && level > .005;
+    plates.children[i].setAttribute('class', face < 0 ? 'none' : alive ? shade(level) : 'off');
+    plates.children[i].style.fillOpacity = alive ? .1 + .35 * level : 0;
+    text(labels.children[i], face < 0 || i > 0 && faces.length === 1 ? '' : on ? pct(level) : 'Éteint');
+    labels.children[i].setAttribute('class', alive ? shade(level) : 'off');
   });
 }
+// Le sigle du constructeur, dans un écusson dessiné pour Nova : aucun logo du jeu.
+const initials = maker => { const words = (maker ?? '').split(/[^A-Za-zÀ-ÿ0-9']+/).filter(Boolean); return (words.length > 1 ? words.map(w => w[0]).join('') : words[0] ?? '').slice(0, 4).toUpperCase(); };
+const metres = m => m == null ? NONE : m >= 1e9 ? `${num(m / 1e9, 1)} M km` : m >= 1000 ? `${num(m / 1000, 1)} km` : `${num(m)} m`;
 
 function render({ link, view: v }) {
   const [label, dot] = LINKS[link];
@@ -234,36 +222,66 @@ function render({ link, view: v }) {
 
   const ship = tab === 'auto' ? v.piloting : tab === 'ship';
   document.body.className = ship ? 'ship' : 'foot';
-  $('ship-art').style.display = ship ? '' : 'none';
-  $('foot-art').style.display = ship ? 'none' : '';
   document.querySelectorAll('[data-tab]').forEach(b => b.setAttribute('aria-pressed', b.dataset.tab === tab));
 
   const s = v.ship;
   if (v.session === 'game') {
     text($('title'), ship ? s?.name ?? 'Aucun vaisseau' : v.place ?? 'Lieu inconnu');
-    text($('subtitle'), ship ? (s ? (s.landed ? 'Posé' : 'En vol') : 'Prends les commandes') : v.situation + (v.armistice ? ', zone d\'armistice' : ''));
+    text($('subtitle'), ship ? (s ? s.maker : 'Prends les commandes') : v.region + (v.armistice ? (v.region ? ', ' : '') + 'zone d\'armistice' : ''));
   } else {
     text($('title'), 'Nova');
     text($('subtitle'), link !== 'connected' ? '' : v.session === 'loading' ? 'Chargement du jeu' : 'Menu principal');
   }
 
-  fill($('buttons'), ship ? v.ship_buttons : v.foot_buttons, makeButton, updateButton);
-  drawShields(s?.shields ?? []);
-  text($('heart'), v.heart_rate == null ? NONE : `${num(v.heart_rate)} bpm`);
-  text($('body'), v.body_temp == null ? NONE : `${num(v.body_temp, 1)} °C`);
-
-  const health = { name: 'Santé', value: v.health, low: .5 }, oxygen = { name: 'Oxygène', value: v.oxygen, low: .3 };
-  fill($('gauges'), ship
-    ? [{ name: 'Coque', value: s?.hull, low: .5 }, { name: 'Hydrogène', value: s?.hydrogen, low: .2 }, { name: 'Carburant quantum', value: s?.quantum_fuel, low: .2 }, health, oxygen]
-    : [health, oxygen, { name: 'Faim', value: v.hunger, low: .35 }, { name: 'Hydratation', value: v.thirst, low: .35 }], makeGauge, updateGauge);
-  const crime = { name: 'CrimeStat', value: v.balance == null ? NONE : v.crime_stat ? String(v.crime_stat) : 'Aucun' };
-  const money = { name: 'Solde', value: v.balance == null ? NONE : `${num(v.balance)} aUEC` };
-  const jump = s ? [s.destination ?? s.quantum, time(s.eta)].filter(Boolean).join(', ') : NONE;
-  fill($('facts'), ship
-    ? [{ name: 'Vitesse', value: s?.speed == null ? NONE : `${num(s.speed)} m/s` }, { name: 'Quantum', value: jump }, { name: 'Lieu', value: v.place ?? NONE }, crime, money]
-    : [{ name: 'Extérieur', value: v.outside_temp == null ? NONE : `${num(v.outside_temp)} °C` }, { name: 'Air', value: v.breathable == null ? NONE : v.breathable ? 'Respirable' : 'Irrespirable' }, { name: 'Pression', value: v.pressure == null ? NONE : `${num(v.pressure, 1)} atm` }, crime, money], makeFact, updateFact);
+  // Le mode de vol et le ping restent possibles à la voix.
+  fill($('buttons'), ship ? v.ship_buttons.filter(b => b.id !== 'mode' && b.id !== 'ping') : v.foot_buttons, makeButton, updateButton);
+  drawShields(s?.shields ?? [], s?.shields_on);
+  const sigle = initials(s?.maker);
+  text($('badge-text'), sigle); $('badge').style.display = sigle ? '' : 'none';
+  text($('ship-name'), s?.name ?? 'Aucun vaisseau'); text($('ship-maker'), s ? s.maker : 'Prends les commandes');
+  fill($('facts'), [{ name: 'Vitesse', value: s?.speed == null ? NONE : `${num(s.speed)} m/s` },
+    { name: 'Altitude', value: metres(s?.altitude) }], makeFact, updateFact);
+  // Pendant le voyage quantum, le temps et la distance remplacent l'armement.
+  const trip = ship && !!s?.traveling;
+  $('p-trip').hidden = !trip;
+  $('p-arms').hidden = !ship || trip;
+  text($('trip-to'), s?.destination ?? 'En route');
+  fill($('trip'), [{ name: 'Arrivée dans', value: s?.eta == null ? NONE : s.eta < 60 ? `${num(s.eta)} s` : `${Math.floor(s.eta / 60)} min ${num(s.eta % 60)} s` }, { name: 'Distance', value: metres(s?.distance) }], makeFact, updateFact);
+  text($('group'), s?.group === 'All Weapons' ? 'Toutes les armes' : s?.group ?? '');
+  fill($('arms'), (s?.weapons ?? []).map(a => ({ name: a.count > 1 ? `${a.count} × ${a.name}` : a.name, value: a.ready === a.count ? 'Prêt' : a.ready ? `${a.ready} sur ${a.count}` : 'Pas prêt', tone: a.ready === a.count ? 'good' : 'warn' })), makeFact, updateFact);
+  fill($('fight'), [{ name: 'Mode', value: s?.mode || NONE }, { name: 'Tir', value: s?.staggered == null ? NONE : s.staggered ? 'Alterné' : 'Groupé' },
+    { name: 'Leurres', value: num(s?.decoys) }, { name: 'Brouillage', value: num(s?.noise) }], makeFact, updateFact);
+  fill($('tanks'), [{ name: 'Coque', value: s?.hull }, { name: 'Hydrogène', value: s?.hydrogen }, { name: 'Quantum', value: s?.quantum_fuel }], makeBar, updateBar);
+  const open = s?.doors_open, locked = s?.doors_locked;
+  text($('doors'), open == null ? NONE : open ? 'Ouvertes' : locked ? 'Fermées à clé' : 'Fermées');
+  $('doors').className = open && !s.landed ? 'warn' : '';
+  const faults = s?.faults;
+  text($('faults'), !faults ? NONE : faults.map(f => f.major ? f.name : `${f.name} (léger)`).join(', ') || 'Aucune');
+  $('faults').className = !faults ? '' : !faults.length ? 'good' : faults.some(f => f.major) ? 'bad' : 'warn';
+  $('assists-row').hidden = !s?.assists_off.length;
+  text($('assists'), s?.assists_off.join(', ') ?? '');
+  const off = s?.systems && SYSTEMS.filter((_, i) => !s.systems[i]);
+  text($('systems'), !off ? NONE : !off.length ? 'Tous allumés' : off.length === SYSTEMS.length ? 'Tous éteints' : `Éteint : ${off.join(', ')}`);
+  $('systems').className = !off ? '' : off.length ? 'warn' : 'good';
+  // En vaisseau, « Toi » n'apparaît que si quelque chose est bas.
+  const low = [['Santé', v.health, .5], ['Oxygène', v.oxygen, .5], ['Faim', v.hunger, .35], ['Soif', v.thirst, .35]].filter(([, value, limit]) => value != null && value < limit);
+  $('p-you').hidden = !low.length;
+  fill($('gauges'), low.map(([name, value]) => ({ id: name, name, value })), makeBar, updateBar);
+  fill($('dials-l'), [{ id: 'health', name: 'Santé', value: v.health }, { id: 'oxygen', name: 'Oxygène', value: v.oxygen }], makeDial, updateDial);
+  fill($('dials-r'), [{ id: 'thirst', name: 'Soif', value: v.thirst }, { id: 'hunger', name: 'Faim', value: v.hunger }], makeDial, updateDial);
+  text($('air'), v.breathable == null ? NONE : v.breathable ? 'Air respirable' : 'Air non respirable, garde ton casque');
+  $('air').className = v.breathable == null ? '' : v.breathable ? 'good' : 'bad';
+  fill($('outside'), [{ name: 'Température', value: v.outside_temp == null ? NONE : `${num(v.outside_temp)} °C` }, { name: 'Pression', value: v.pressure == null ? NONE : `${num(v.pressure, 1)} atm` },
+    { name: 'Radiation', value: v.radiation == null ? NONE : v.radiation < .005 ? 'Aucune' : `${num(v.radiation, 2)} R/s` }], makeFact, updateFact);
+  // Les dessins réagissent : jaune, orange puis rouge selon la santé, la tête aussi quand l'air est mauvais.
+  $('foot-art').setAttribute('class', `holo ${v.wound} ${v.breathable === false ? 'sealed' : ''}`);
+  $('ship-art').setAttribute('class', `holo ${(s?.hull ?? 1) < .5 ? 'hurt' : ''}`);
 
   const c = v.contract;
+  // En vaisseau, la droite est pleine : le contrat passe sous les raccourcis.
+  $('contract').hidden = ship && !c;
+  const side = ship ? $('left') : $('right');
+  if ($('contract').parentNode !== side) side.append($('contract'));
   text($('c-giver'), c?.giver ?? '');
   text($('c-title'), c ? c.title || 'Contrat sans titre' : 'Aucun contrat suivi');
   text($('c-goal'), c ? c.objective ?? '' : 'Suis un contrat dans ton mobiGlas pour le voir ici.');
@@ -281,17 +299,16 @@ function render({ link, view: v }) {
   const calm = { idle: 'Connecte-moi au jeu ou lance le mode simulé.', connecting: 'Je cherche le jeu.', refused: 'Le jeu refuse la phrase secrète. Copie-la à nouveau.', offline: 'Je ne trouve pas le jeu. Je réessaie tout seul.' }[link]
     ?? (v.session === 'game' ? 'Tout va bien.' : 'J\'attends que tu entres en jeu.');
   const urgent = !reply && first?.urgent;
-  $('nova').className = `${urgent ? 'urgent' : ''} ${playing && !playing.paused && !playing.ended ? 'talking' : ''}`;
+  $('nova').className = `panel ${urgent ? 'urgent' : ''} ${playing && !playing.paused && !playing.ended ? 'talking' : ''}`;
   const awake = v.session === 'game';
   const pose = `nova/${reply?.mood ?? (urgent ? 'alerte' : link === 'connecting' ? 'reflechit' : link === 'refused' ? 'clin' : awake ? 'normal' : 'dodo')}.png`;
   if ($('pose').getAttribute('src') !== pose) $('pose').setAttribute('src', pose);
   $('says').classList.toggle('long', (reply?.message.length ?? 0) > 90);
-  text($('heard'), reply?.heard ? `« ${reply.heard} »` : '');
-  drawFeed(v.alerts, calm);
+  const more = v.alerts.length - 1;
+  text($('heard'), reply?.heard ? `Tu as dit : « ${reply.heard} »` : !reply && more > 0 ? `Et ${more} ${more > 1 ? 'autres alertes' : 'autre alerte'}` : '');
   const date = new Date();
-  text($('hour'), date.toLocaleTimeString('fr-FR'));
-  text($('date'), date.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }));
-  text($('says'), reply?.message ?? (urgent ? 'Attention, alerte en cours !' : first ? 'Jette un œil aux alertes.' : calm));
+  text($('hour'), date.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }));
+  text($('says'), reply?.message ?? first?.text ?? calm);
 
   if (shown !== link) {
     if (link === 'connected' && $('setup').open) $('setup').close();
@@ -321,7 +338,7 @@ $('setup-form').addEventListener('submit', async event => {
 let listening = false, holding = false;
 const micTexts = () => {
   $('mic-text').textContent = listening ? 'Je t\'écoute, parle' : 'Maintiens pour parler';
-  $('mic-hint').textContent = listening ? 'Relâche quand tu as fini' : prefs.bind ? `Raccourci : ${prefs.bind.name}` : 'Raccourci à choisir dans « Voix de Nova »';
+  $('mic-hint').textContent = listening ? 'Relâche quand tu as fini' : prefs.bind ? `Raccourci : ${prefs.bind.name}` : 'Raccourci à choisir dans « Réglages »';
   $('bind-text').textContent = prefs.bind ? `${prefs.bind.name}. Ce bouton agit aussi dans le jeu : prends-en un que tu n'utilises pas.` : 'Clavier, souris, manette ou HOTAS. Il marche aussi quand le jeu est au premier plan.';
 };
 const hold = down => { if (down !== holding) { holding = down; invoke('hold', { down }); } };
@@ -330,7 +347,9 @@ for (const end of ['pointerup', 'pointercancel', 'lostpointercapture', 'blur']) 
 $('mic').addEventListener('keydown', e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); if (!e.repeat) hold(true); } });
 $('mic').addEventListener('keyup', e => { if (e.key === ' ' || e.key === 'Enter') hold(false); });
 window.addEventListener('blur', () => hold(false));
+let lastSound = 0; // Dernier instant où tu parlais, pour mesurer l'attente.
 listen('ear', ({ payload: { step, level, problem } }) => {
+  if (level > .02) lastSound = performance.now();
   if (step === 'opening') { playing?.pause(); turn++; }
   if (step === 'thinking') reply = { message: 'Je réfléchis…', mood: 'reflechit', heard: '', until: Infinity };
   if (step === 'ready' || step === 'closed') {
@@ -379,44 +398,88 @@ $('bind').addEventListener('click', async () => {
 $('unbind').addEventListener('click', () => { prefs.bind = null; save(); invoke('bind', { binding: null }); micTexts(); });
 if (prefs.bind) invoke('bind', { binding: prefs.bind });
 micTexts();
-$('voice-open').addEventListener('click', () => { $('engine').value = prefs.engine; $('alerts').checked = prefs.alerts; $('voice').showModal(); listVoices(); });
-$('about-open').addEventListener('click', () => { $('about-error').textContent = ''; $('about').showModal(); });
+$('voice-open').addEventListener('click', () => { found = null; drawUpdate(); $('engine').value = prefs.engine; $('alerts').checked = prefs.alerts; $('voice').showModal(); listVoices(); });
+$('about-open').addEventListener('click', () => { $('voice').close(); $('about-error').textContent = ''; $('about').showModal(); });
+// Mise à jour : un clic pour chercher, un deuxième pour installer.
+let found = null;
+const drawUpdate = message => {
+  $('update-go').disabled = false;
+  $('update-go').textContent = found ? 'Installer et redémarrer' : 'Chercher une mise à jour';
+  $('update-text').textContent = message ?? 'Nova prend la nouvelle version sur GitHub, seulement quand tu cliques.';
+};
+$('update-go').addEventListener('click', async () => {
+  $('update-go').disabled = true;
+  try {
+    if (found) { $('update-text').textContent = 'Téléchargement…'; await invoke('update_install'); return; }
+    $('update-text').textContent = 'Je regarde sur GitHub…';
+    found = await invoke('update_check');
+    drawUpdate(found ? `Version ${found.version} disponible, ${num(found.size / 1e6)} Mo. Tes réglages et tes modèles sont gardés.` : 'Tu as déjà la dernière version.');
+  } catch (error) { found = null; drawUpdate(String(error)); }
+});
+listen('update', ({ payload }) => { $('update-text').textContent = payload < 1 ? `Téléchargement : ${Math.round(payload * 100)} %` : 'Installation, Nova va redémarrer…'; });
 $('about-close').addEventListener('click', () => $('about').close());
 for (const what of ['discord', 'licences']) $('about-' + what).addEventListener('click', () => invoke('open', { what }).catch(error => { $('about-error').textContent = String(error); }));
 $('voice-close').addEventListener('click', () => $('voice').close());
 $('engine').addEventListener('change', () => { prefs.engine = $('engine').value; prefs.chosen = true; save(); listVoices(); });
 $('voice-list').addEventListener('change', () => { prefs.voice[prefs.engine] = $('voice-list').value; save(); });
 $('alerts').addEventListener('change', () => { prefs.alerts = $('alerts').checked; save(); });
-$('voice-test').addEventListener('click', () => { $('voice-error').textContent = ''; speak('Bonjour, je suis prêt.'); });
+$('voice-test').addEventListener('click', () => { $('voice-error').textContent = ''; speak('Bonjour, tout est prêt.'); });
 $('key-save').addEventListener('click', async () => {
   try { await invoke('save_eleven_key', { key: $('key').value }); $('key').value = ''; await listVoices(); }
   catch (error) { $('voice-error').textContent = String(error); }
 });
 document.querySelectorAll('.wave').forEach(w => w.replaceChildren(...Array.from({ length: 14 }, (_, i) => { const bar = document.createElement('i'); bar.style.setProperty('--k', (.45 + (i * 7 % 10) / 18).toFixed(2)); return bar; })));
 invoke('phrases').then(list => { $('phrases').textContent = list.join(' · '); });
-listen('spoken', ({ payload }) => { say(payload.reply, payload.mood, payload.heard); speak(payload.reply); });
+listen('spoken', ({ payload }) => {
+  if (lastSound) { $('delay').hidden = false; $('delay').textContent = `Dernière réponse : ${num((performance.now() - lastSound) / 1000, 1)} s après la fin de ta phrase.`; }
+  say(payload.reply, payload.mood, payload.heard); speak(payload.reply);
+});
 listen('snapshot', event => render(event.payload));
 // Premier lancement : les modèles se téléchargent une seule fois.
 // La connexion au jeu attend que cette fenêtre soit fermée.
 const giga = bytes => (bytes / 1e9).toLocaleString('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + ' Go';
 let speed = null;
-invoke('models_missing').then(bytes => {
+let wantChat = false, chatOn = false;
+function offer(bytes, chat) {
+  wantChat = chat;
+  $('models-title').textContent = chat ? 'Discuter avec Nova' : 'Bienvenue à bord';
+  $('models-why').textContent = chat
+    ? 'La discussion a besoin d\'une IA et d\'une écoute plus fine, à télécharger une seule fois. Les ordres marchent sans elles.'
+    : 'Nova doit télécharger sa voix, une seule fois. Ensuite, tout se passe sur ton PC, sans Internet.';
+  $('models-text').textContent = `Taille : ${giga(bytes)}.`;
+  $('models-error').textContent = ''; $('models-bar').hidden = true;
+  $('models-go').textContent = 'Télécharger'; $('models-go').hidden = false; $('models-later').textContent = 'Plus tard';
+  $('models').showModal();
+}
+invoke('models_missing', { chat: false }).then(bytes => {
   welcoming = bytes > 0;
   if (!bytes) { if (waiting) askPhrase(); return; }
-  $('models-text').textContent = `Taille : ${giga(bytes)}.`;
-  $('models').showModal();
+  offer(bytes, false);
 });
+// La discussion prend plusieurs Go : elle est éteinte à chaque lancement.
+function drawChat(label) { $('chat').setAttribute('aria-pressed', chatOn); $('chat-text').textContent = label ?? 'Discussion'; }
+async function setChat(on) {
+  if (on) {
+    const bytes = await invoke('models_missing', { chat: true });
+    if (bytes) { offer(bytes, true); return; }
+  }
+  $('chat').disabled = true; drawChat(on ? 'Je charge…' : 'J\'éteins…');
+  try { await invoke('discuss', { on }); chatOn = on; say(on ? 'On peut discuter !' : 'Discussion éteinte, la mémoire est rendue au jeu.', on ? 'contente' : 'normal'); }
+  catch (error) { chatOn = false; say(String(error), 'clin'); }
+  $('chat').disabled = false; drawChat();
+}
+$('chat').addEventListener('click', () => setChat(!chatOn));
 $('models').addEventListener('close', () => { welcoming = false; if (waiting) askPhrase(); });
 $('models-later').addEventListener('click', () => $('models').close());
 $('models-go').addEventListener('click', () => {
   $('models-error').textContent = ''; $('models-go').hidden = true; $('models-bar').hidden = false; speed = null;
   $('models-later').textContent = 'Continuer en arrière-plan';
   $('models-text').textContent = 'Connexion…';
-  invoke('models_download');
+  invoke('models_download', { chat: wantChat });
 });
 listen('setup', ({ payload: { done, total, finished, problem } }) => {
   if (problem) { $('models-error').textContent = problem; $('models-go').textContent = 'Reprendre'; $('models-go').hidden = false; $('models-later').textContent = 'Plus tard'; if (!$('models').open) $('models').showModal(); return; }
-  if (finished) { $('models').close(); say('Tout est prêt. On peut discuter !', 'contente'); preferLocal(); return; }
+  if (finished) { $('models').close(); if (wantChat) setChat(true); else { say('Tout est prêt. Donne-moi un ordre !', 'contente'); preferLocal(); } return; }
   speed ??= { at: Date.now(), done };
   const rate = (done - speed.done) / (Date.now() - speed.at), left = rate > 0 && Date.now() - speed.at > 4000 ? Math.ceil((total - done) / rate / 60000) : 0;
   $('models-bar').value = done / total;

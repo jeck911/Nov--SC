@@ -69,6 +69,80 @@ fn une_action_absente_du_jeu_est_desactivee() {
 }
 
 #[test]
+fn portes_et_systemes_viennent_du_jeu() {
+    use sc_telemetry_proto::v1::vehicle_door_state::DoorOpenState;
+    let mut frame = Sim::new(0).frame(1);
+    let ship = |f: &_| view::build(Some(f), None, &[], 0).ship.unwrap();
+    assert_eq!((ship(&frame).doors_open, ship(&frame).doors_locked), (Some(false), Some(true)));
+    let state = frame.vehicle.as_mut().unwrap().state.as_mut().unwrap();
+    state.doors.as_mut().unwrap().open_state = DoorOpenState::Opened.into();
+    state.power.as_mut().unwrap().sensors = false;
+    assert_eq!(ship(&frame).doors_open, Some(true));
+    assert!(!ship(&frame).systems.unwrap()[4]);
+    let state = frame.vehicle.as_mut().unwrap().state.as_mut().unwrap();
+    (state.doors, state.power) = (None, None);
+    assert_eq!((ship(&frame).doors_open, ship(&frame).systems), (None, None));
+}
+
+#[test]
+fn armes_pannes_et_aides_viennent_du_jeu() {
+    use sc_telemetry_proto::v1::{vehicle_annunciator::AnnunciatorState as A, ActorOperatorMode, Availability, QuantumTravelState, VehicleFlightSettings};
+    let mut frame = Sim::new(0).frame(1);
+    let build = |f: &TelemetryStreamResponse| view::build(Some(f), None, &[], 0);
+    let ask = |f: &TelemetryStreamResponse, info| commands::answer(info, &build(f));
+    let ship = build(&frame).ship.unwrap();
+    assert_eq!(ship.weapons.iter().map(|a| (a.count, a.ready)).collect::<Vec<_>>(), [(2, 1), (2, 2)]);
+    assert_eq!((ship.mode, ship.decoys, ship.noise, ship.staggered), ("Combat", Some(48), Some(6), Some(false)));
+    assert_eq!(ask(&frame, Info::Weapons), "3 armes sont prêtes à tirer, sur 4.");
+
+    let state = frame.vehicle.as_mut().unwrap().state.as_mut().unwrap();
+    state.power.as_mut().unwrap().powerplants = true;
+    let lights = state.annunciators.as_mut().unwrap();
+    (lights.radr, lights.cool, lights.wpn) = (A::MajorOn.into(), A::MinorFlashing.into(), A::Off.into());
+    let assist = |enabled, active| Some(Availability { enabled, active });
+    state.flight.as_mut().unwrap().settings = Some(VehicleFlightSettings {
+        ifcs_coupled: assist(true, false), ifcs_g_safe: assist(true, true), ifcs_stability: assist(false, false), ..Default::default()
+    });
+    let trip = state.quantum_travel.as_mut().unwrap();
+    (trip.state, trip.eta_seconds, trip.remaining_distance_m) = (QuantumTravelState::Traveling.into(), Some(95.0), Some(5e9));
+    // Seules les armes du groupe actif comptent.
+    frame.weapons.as_mut().unwrap().weapons[0].contained_in_preset = false;
+    frame.actor.as_mut().unwrap().state.as_mut().unwrap().operator_mode = Some(ActorOperatorMode::Missile.into());
+    let ship = build(&frame).ship.unwrap();
+    assert_eq!(ship.assists_off, ["Vol couplé"]);
+    assert_eq!((ship.mode, ship.traveling, ship.distance), ("Missiles", true, Some(5e9)));
+    assert_eq!(ask(&frame, Info::Faults), "En panne : radar. Un peu abîmé : refroidissement.");
+    assert_eq!(ask(&frame, Info::Weapons), "Toutes tes armes sont prêtes à tirer.");
+    assert_eq!(ask(&frame, Info::Quantum), "Arrivée dans 1 minute et 35 secondes.");
+}
+
+#[test]
+fn les_blessures_changent_la_couleur_du_personnage() {
+    use sc_telemetry_proto::v1::{game_event::GameEventType, EventsFrame, GameEvent};
+    let mut sim = Sim::new(0);
+    for (health, color) in [(100.0, ""), (80.0, ""), (79.0, "light"), (50.0, "light"), (49.0, "hurt"), (25.0, "hurt"), (24.0, "critical"), (0.0, "critical")] {
+        sim.health = health;
+        assert_eq!(view::build(Some(&sim.frame(1)), None, &[], 0).wound, color, "santé {health}");
+    }
+    assert_eq!(view::build(None, None, &[], 0).wound, "");
+
+    let mut frame = |health: f32, event: Option<GameEventType>| {
+        sim.health = health;
+        let mut f = sim.frame(1);
+        f.events = event.map(|e| EventsFrame { events: vec![GameEvent { r#type: e.into() }] });
+        f
+    };
+    let low = view::down(None, &frame(10.0, Some(GameEventType::ActorDowned)));
+    assert!(low.is_some());
+    // Il reste à terre tant que la santé ne remonte pas.
+    let low = view::down(low, &frame(5.0, None));
+    assert!(low.is_some());
+    assert!(view::down(low, &frame(40.0, None)).is_none());
+    assert!(view::down(low, &frame(5.0, Some(GameEventType::ActorRespawn))).is_none());
+    assert!(view::down(None, &frame(5.0, None)).is_none());
+}
+
+#[test]
 fn le_menu_principal_ne_donne_ni_alerte_ni_fausse_valeur() {
     let v = view::build(Some(&TelemetryStreamResponse::default()), None, &[], 0);
     assert_eq!(v.session, "menu");
@@ -126,4 +200,23 @@ fn une_question_n_est_pas_une_commande() {
     assert_eq!(id("Tu crois que je dois sortir le train ?"), None);
     assert_eq!(id("Ne sors pas le train."), None);
     assert_eq!(id("Raconte-moi une blague."), None);
+}
+
+/// Phrases dites en jeu le 22 décembre 2026 : Nova disait « c'est fait » sans rien envoyer.
+#[test]
+fn un_ordre_part_ou_nova_dit_qu_elle_n_a_rien_fait() {
+    use copilot_core::commands::{spoken, unknown_order};
+    let id = |t: &str| spoken(t).map(|c| c.id);
+    assert_eq!(id("Tu as toujours les feux allumés. Éteins les feux."), Some("lights_off"));
+    assert_eq!(id("Tu as toujours les feux allumés, éteins les feux."), Some("lights_off"));
+    assert_eq!(id("Tu peux éteindre les phares ?"), Some("lights_off"));
+
+    for order in ["Éteins les faches.", "Démarre le vaisseau pro combat.", "Il fait jour. Éteins tout ça."] {
+        assert_eq!(id(order), None, "{order}");
+        assert!(unknown_order(order), "{order}");
+    }
+    for talk in ["Nova. Comment ça va ?", "N'éteins pas les feux.", "Tu crois que je dois sortir le train ?", "On va utiliser un petit vaisseau de combat aujourd'hui."] {
+        assert_eq!(id(talk), None, "{talk}");
+        assert!(!unknown_order(talk), "{talk}");
+    }
 }
