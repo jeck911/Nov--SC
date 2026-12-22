@@ -1,0 +1,362 @@
+//! Reconnaissance vocale de Windows, en français et sur une liste fermée de phrases : le son
+//! est analysé sur ce PC et n'est pas enregistré. Le micro n'est ouvert que pendant l'appui.
+
+use std::{
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc::{channel, Receiver, RecvTimeoutError, Sender},
+        Arc, Mutex,
+    },
+    time::{Duration, Instant},
+};
+
+use copilot_core::commands::{Kind, COMMANDS};
+use windows::{
+    core::{Result, HSTRING},
+    Foundation::{TimeSpan, TypedEventHandler},
+    Globalization::Language,
+    Media::SpeechRecognition::*,
+    Win32::{
+        Devices::FunctionDiscovery::PKEY_Device_FriendlyName,
+        Media::Audio::{
+            eCapture, eConsole, Endpoints::IAudioMeterInformation, IAudioCaptureClient, IAudioClient,
+            IMMDevice, IMMDeviceEnumerator, MMDeviceEnumerator, AUDCLNT_BUFFERFLAGS_SILENT,
+            AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM,
+            AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, WAVEFORMATEX, WAVE_FORMAT_PCM,
+        },
+        System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_MULTITHREADED, STGM_READ},
+    },
+};
+
+#[derive(Debug)]
+pub struct Heard {
+    pub id: String,
+    pub text: String,
+}
+
+pub enum Ear {
+    /// Bouton appuyé : le micro s'ouvre.
+    Opening,
+    /// Tu peux parler.
+    Ready,
+    /// Niveau du micro, de 0 à 1.
+    Level(f32),
+    Heard(Heard),
+    /// Bouton relâché. Le texte explique pourquoi rien n'a été entendu.
+    Closed(Option<String>),
+    /// Autre chose qu'une phrase sûre : le son (WAV, en mémoire) et la phrase la plus proche.
+    Speech(Vec<u8>, Option<Heard>),
+}
+
+type Notify = Arc<dyn Fn(Ear) + Send + Sync>;
+type Guess = Arc<Mutex<Option<Heard>>>;
+
+pub struct Mic(Sender<bool>);
+
+impl Mic {
+    pub fn new(notify: impl Fn(Ear) + Send + Sync + 'static) -> Self {
+        let (tx, rx) = channel();
+        std::thread::spawn(move || run(rx, Arc::new(notify)));
+        Self(tx)
+    }
+
+    pub fn hold(&self, down: bool) {
+        let _ = self.0.send(down);
+    }
+}
+
+const HOUR: i64 = 36_000_000_000;
+/// On garde la fin du dernier mot si le bouton est relâché un peu tôt.
+const TAIL: Duration = Duration::from_millis(300);
+const SHORT: Duration = Duration::from_millis(500);
+const SILENCE: f32 = 0.004;
+
+fn run(rx: Receiver<bool>, notify: Notify) {
+    // SAFETY: initialisation COM de ce fil, qui ne sert qu'au micro.
+    let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+    let understood = Arc::new(AtomicBool::new(false));
+    let ended = Arc::new(AtomicBool::new(false));
+    let guess: Guess = Guess::default();
+    let mut ear = open(&notify, &understood, &ended, &guess).ok();
+    let mut again = false;
+    loop {
+        if !std::mem::take(&mut again) {
+            match rx.recv() {
+                Ok(true) => {}
+                Ok(false) => continue,
+                Err(_) => return,
+            }
+        }
+        notify(Ear::Opening);
+        understood.store(false, Ordering::SeqCst);
+        ended.store(false, Ordering::SeqCst);
+        guess.lock().unwrap().take();
+        let mut started = match &ear {
+            Some(r) => start(r),
+            None => Err(windows::core::Error::empty()),
+        };
+        if started.is_err() {
+            // Le service de Windows a pu redémarrer : on refait tout une fois.
+            started = open(&notify, &understood, &ended, &guess).and_then(|r| {
+                start(&r)?;
+                ear = Some(r);
+                Ok(())
+            });
+        }
+        if let Err(e) = started {
+            ear = None;
+            notify(Ear::Closed(Some(explain(&e))));
+            continue;
+        }
+        let Some(recognizer) = &ear else { continue };
+        let mut recorder = Recorder::start().ok();
+        let (meter, name) = meter().map_or((None, String::new()), |(m, n)| (Some(m), n));
+        notify(Ear::Ready);
+
+        let since = Instant::now();
+        let mut peak = 0f32;
+        let mut release = None;
+        while release.is_none_or(|t: Instant| t.elapsed() < TAIL) {
+            // SAFETY: interface COM valide, créée sur ce fil.
+            let level = meter.as_ref().and_then(|m| unsafe { m.GetPeakValue() }.ok()).unwrap_or(0.);
+            peak = peak.max(level);
+            notify(Ear::Level(level));
+            if let Some(r) = &mut recorder {
+                r.read();
+            }
+            if release.is_none() && ended.swap(false, Ordering::SeqCst) {
+                let _ = start(recognizer); // Windows a coupé l'écoute pendant l'appui.
+            }
+            match rx.recv_timeout(Duration::from_millis(50)) {
+                Ok(false) => release = release.or(Some(Instant::now())),
+                Ok(true) => release = None,
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => return,
+            }
+        }
+        let held = since.elapsed() - TAIL;
+        let sound = recorder.map(Recorder::finish);
+        // Déjà compris, ou aucun son : il n'y a plus rien à analyser.
+        let nothing_left = understood.load(Ordering::SeqCst) || (meter.is_some() && peak < SILENCE);
+        if !ended.load(Ordering::SeqCst) {
+            let finished = !nothing_left && stop(recognizer, &rx, &understood, &guess, &mut again);
+            if !finished {
+                let _ = recognizer.ContinuousRecognitionSession().and_then(|s| s.CancelAsync());
+            }
+            let since = Instant::now();
+            while !ended.load(Ordering::SeqCst) && since.elapsed() < Duration::from_millis(500) {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
+        let candidate = guess.lock().unwrap().take();
+        let quiet = meter.is_some() && peak < SILENCE;
+        if understood.load(Ordering::SeqCst) {
+            notify(Ear::Closed(None));
+        } else if held < SHORT && candidate.is_none() {
+            notify(Ear::Closed(Some("Garde le bouton appuyé pendant que tu parles.".into())));
+        } else if quiet {
+            notify(Ear::Closed(Some(format!("Je n'entends aucun son. Micro utilisé : {name}."))));
+        } else {
+            notify(Ear::Closed(None));
+            notify(Ear::Speech(sound.unwrap_or_default(), candidate));
+        }
+        if !ended.load(Ordering::SeqCst) {
+            ear = open(&notify, &understood, &ended, &guess).ok(); // Écoute bloquée : on repart de zéro.
+        }
+    }
+}
+
+fn explain(e: &windows::core::Error) -> String {
+    match e.code().0 as u32 {
+        0x8007_0005 => "Windows bloque le micro. Autorise-le dans Paramètres > Confidentialité > Microphone.".into(),
+        0x8004_5509 => "Active la reconnaissance vocale dans Paramètres > Confidentialité > Voix.".into(),
+        code => format!("La reconnaissance vocale n'a pas démarré (0x{code:08X}). Vérifie ton micro."),
+    }
+}
+
+fn start(recognizer: &SpeechRecognizer) -> Result<()> {
+    recognizer.ContinuousRecognitionSession()?.StartAsync()?.get()
+}
+
+/// Laisse Windows finir l'analyse. Renvoie « vrai » si elle s'est terminée d'elle-même.
+fn stop(recognizer: &SpeechRecognizer, rx: &Receiver<bool>, understood: &AtomicBool, guess: &Guess, again: &mut bool) -> bool {
+    let Ok(stopping) = recognizer.ContinuousRecognitionSession().and_then(|s| s.StopAsync()) else {
+        return false;
+    };
+    let since = Instant::now();
+    while since.elapsed() < Duration::from_millis(1500) && !understood.load(Ordering::SeqCst) && guess.lock().unwrap().is_none() {
+        if stopping.Status().is_ok_and(|s| s != windows_future::AsyncStatus::Started) {
+            // Le résultat peut arriver juste après l'arrêt.
+            std::thread::sleep(Duration::from_millis(100));
+            return true;
+        }
+        // Un nouvel appui passe avant la fin de l'analyse.
+        match rx.recv_timeout(Duration::from_millis(10)) {
+            Ok(down) => *again = down,
+            Err(_) if *again => return false,
+            Err(_) => {}
+        }
+    }
+    false
+}
+
+/// Le micro par défaut de Windows, celui que la reconnaissance utilise.
+fn meter() -> Result<(IAudioMeterInformation, String)> {
+    // SAFETY: appels COM simples, sur un fil initialisé.
+    unsafe {
+        let device = microphone()?;
+        let name = device.OpenPropertyStore(STGM_READ)?.GetValue(&PKEY_Device_FriendlyName)?.to_string();
+        Ok((device.Activate(CLSCTX_ALL, None)?, name))
+    }
+}
+
+fn microphone() -> Result<IMMDevice> {
+    // SAFETY: appels COM simples, sur un fil initialisé.
+    unsafe {
+        let all: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
+        all.GetDefaultAudioEndpoint(eCapture, eConsole)
+    }
+}
+
+const RATE: u32 = 16_000;
+const LONGEST: usize = RATE as usize * 60;
+
+/// Le son de l'appui en cours, gardé en mémoire seulement.
+struct Recorder {
+    client: IAudioClient,
+    capture: IAudioCaptureClient,
+    samples: Vec<i16>,
+}
+
+impl Recorder {
+    fn start() -> Result<Self> {
+        let format = WAVEFORMATEX {
+            wFormatTag: WAVE_FORMAT_PCM as u16,
+            nChannels: 1,
+            nSamplesPerSec: RATE,
+            nAvgBytesPerSec: RATE * 2,
+            nBlockAlign: 2,
+            wBitsPerSample: 16,
+            cbSize: 0,
+        };
+        // SAFETY: format valide pendant l'appel ; Windows convertit vers 16 kHz mono.
+        unsafe {
+            let client: IAudioClient = microphone()?.Activate(CLSCTX_ALL, None)?;
+            client.Initialize(
+                AUDCLNT_SHAREMODE_SHARED,
+                AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,
+                10_000_000, // Une seconde de marge.
+                0,
+                &format,
+                None,
+            )?;
+            let capture = client.GetService()?;
+            client.Start()?;
+            Ok(Self { client, capture, samples: Vec::new() })
+        }
+    }
+
+    fn read(&mut self) {
+        // SAFETY: Windows donne un tampon de `frames` échantillons, rendu juste après la copie.
+        unsafe {
+            while self.capture.GetNextPacketSize().is_ok_and(|n| n > 0) {
+                let (mut data, mut frames, mut flags) = (std::ptr::null_mut(), 0, 0);
+                if self.capture.GetBuffer(&mut data, &mut frames, &mut flags, None, None).is_err() {
+                    return;
+                }
+                let count = (frames as usize).min(LONGEST - self.samples.len());
+                if flags & AUDCLNT_BUFFERFLAGS_SILENT.0 as u32 != 0 || data.is_null() {
+                    self.samples.resize(self.samples.len() + count, 0);
+                } else {
+                    self.samples.extend_from_slice(std::slice::from_raw_parts(data.cast::<i16>(), count));
+                }
+                if self.capture.ReleaseBuffer(frames).is_err() {
+                    return;
+                }
+            }
+        }
+    }
+
+    fn finish(mut self) -> Vec<u8> {
+        self.read();
+        // SAFETY: client valide.
+        let _ = unsafe { self.client.Stop() };
+        wav(&self.samples)
+    }
+}
+
+pub fn wav(samples: &[i16]) -> Vec<u8> {
+    wav_at(samples, RATE)
+}
+
+pub fn wav_at(samples: &[i16], rate: u32) -> Vec<u8> {
+    let size = samples.len() as u32 * 2;
+    let mut out = Vec::with_capacity(44 + size as usize);
+    out.extend(b"RIFF");
+    out.extend((36 + size).to_le_bytes());
+    out.extend(b"WAVEfmt ");
+    out.extend(16u32.to_le_bytes());
+    out.extend(1u16.to_le_bytes());
+    out.extend(1u16.to_le_bytes());
+    out.extend(rate.to_le_bytes());
+    out.extend((rate * 2).to_le_bytes());
+    out.extend(2u16.to_le_bytes());
+    out.extend(16u16.to_le_bytes());
+    out.extend(b"data");
+    out.extend(size.to_le_bytes());
+    out.extend(samples.iter().flat_map(|s| s.to_le_bytes()));
+    out
+}
+
+fn open(notify: &Notify, understood: &Arc<AtomicBool>, ended: &Arc<AtomicBool>, guess: &Guess) -> Result<SpeechRecognizer> {
+    let recognizer = SpeechRecognizer::Create(&Language::CreateLanguage(&HSTRING::from("fr-FR"))?)?;
+    for command in COMMANDS {
+        // « Nova » est facultatif : le bouton suffit à montrer que tu lui parles.
+        let phrases: Vec<HSTRING> = command
+            .phrases
+            .iter()
+            .flat_map(|p| match command.kind {
+                Kind::Wake => vec![HSTRING::from(*p)],
+                _ => vec![HSTRING::from(*p), HSTRING::from(format!("Nova {p}"))],
+            })
+            .collect();
+        let list = windows_collections::IIterable::<HSTRING>::from(phrases);
+        let constraint = SpeechRecognitionListConstraint::CreateWithTag(&list, &HSTRING::from(command.id))?;
+        recognizer.Constraints()?.Append(&constraint)?;
+    }
+    if recognizer.CompileConstraintsAsync()?.get()?.Status()? != SpeechRecognitionResultStatus::Success {
+        return Err(windows::core::Error::new(windows::core::HRESULT(0x8000_4005u32 as i32), "grammaire"));
+    }
+    recognizer.Timeouts()?.SetInitialSilenceTimeout(TimeSpan { Duration: HOUR })?;
+    let session = recognizer.ContinuousRecognitionSession()?;
+    session.SetAutoStopSilenceTimeout(TimeSpan { Duration: HOUR })?;
+    let ended = ended.clone();
+    session.Completed(&TypedEventHandler::new(move |_, _| {
+        ended.store(true, Ordering::SeqCst);
+        Ok(())
+    }))?;
+    let (notify, understood, guess) = (notify.clone(), understood.clone(), guess.clone());
+    session.ResultGenerated(&TypedEventHandler::new(
+        move |_, args: windows::core::Ref<SpeechContinuousRecognitionResultGeneratedEventArgs>| {
+            if let Some(args) = args.as_ref() {
+                let result = args.Result()?;
+                let confidence = result.Confidence()?;
+                let sure = confidence == SpeechRecognitionConfidence::High;
+                if sure || confidence == SpeechRecognitionConfidence::Medium {
+                    let heard = Heard {
+                        id: result.Constraint()?.Tag()?.to_string(),
+                        text: result.Text()?.to_string(),
+                    };
+                    if sure {
+                        understood.store(true, Ordering::SeqCst);
+                        notify(Ear::Heard(heard));
+                    } else {
+                        *guess.lock().unwrap() = Some(heard); // À vérifier avec Whisper.
+                    }
+                }
+            }
+            Ok(())
+        },
+    ))?;
+    Ok(recognizer)
+}

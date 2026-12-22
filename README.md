@@ -1,0 +1,95 @@
+# Nova
+
+Copilote vocal gratuit et non officiel, compatible avec Star Citizen (Alpha 5.0). Nova affiche l'état de ton vaisseau, discute avec toi en français et exécute les actions que tu lui demandes.
+
+> This project is unofficial and independent. It is neither endorsed nor supported by Roberts Space Industries or Cloud Imperium Games.
+
+![Nova à bord d'un vaisseau, en mode simulé](docs/vaisseau.png)
+
+## Ce que fait Nova
+
+- **Elle affiche** l'état du vaisseau ou du personnage, les alertes et le contrat suivi, grâce à la télémétrie officielle du jeu.
+- **Elle t'écoute** pendant que tu maintiens un bouton : clavier, souris, manette ou HOTAS.
+- **Elle agit seulement si tu le demandes**, par un bouton ou à voix haute, comme « sors le train d'atterrissage ». Les actions risquées demandent de dire « confirme ».
+- **Elle discute** avec une IA qui tourne sur ton PC. Cette IA ne peut lancer aucune action.
+
+## Ses limites
+
+- Windows 10 ou 11, 64 bits.
+- Environ 3,4 Go de disque et 3 Go de mémoire de carte graphique pour la discussion. Sans carte adaptée, les réponses sont plus lentes.
+- L'IA est petite : elle peut mal comprendre ou se tromper sur le jeu.
+- Nova en est à ses débuts : elle n'a pas encore été essayée sur beaucoup de PC. Une mise à jour du jeu peut l'empêcher de marcher.
+
+## Tes données
+
+- Les données du jeu, ta voix et tes discussions restent sur ton PC et ne sont pas enregistrées.
+- Ta phrase secrète et ta clé ElevenLabs sont gardées dans le coffre de Windows, seulement si tu les enregistres.
+- Nova va sur Internet pour télécharger ses modèles une fois (Hugging Face), pour les composants Visual C++ s'ils manquent (Microsoft) et, si tu choisis ElevenLabs, pour envoyer des phrases fixes sans donnée du jeu.
+
+**Aide et vie privée :** serveur Discord =SEPT=, https://discord.gg/9xQUyYUkmh
+
+## Installer
+
+1. Télécharge `Nova-installateur.exe` dans [Releases](../../releases) et lance-le. L'installateur n'est pas signé : Windows affiche un avertissement. Son empreinte SHA-256 est indiquée avec chaque version.
+2. Ouvre Nova et clique sur « Télécharger ».
+3. Dans le jeu, ouvre Options > Comms, FOIP, VR & Head Tracking.
+4. Mets « Game Telemetry » et « Game Telemetry Actions » sur Yes, et laisse « Local Services Access » sur Local Only.
+5. Copie « Game Telemetry Passphrase » et colle-la dans Nova. Ne la donne à personne.
+
+Le mode simulé permet d'essayer Nova sans le jeu.
+
+## Voix
+
+Nova a dix voix françaises intégrées. « Voix de Nova » propose aussi les voix de Windows, [Voicebox](https://voicebox.sh) et ElevenLabs avec ta propre clé. Le volume et le bouton muet sont sous Nova.
+
+## Licences
+
+Nova est gratuite et non commerciale. Elle utilise :
+
+| Élément | Licence |
+|---|---|
+| SDK Star Citizen de Cloud Imperium Games, dans `sdk/` | [Star Citizen Developer Terms and Licence](sdk/LICENSE) |
+| Supertonic 3 (voix) | BigScience Open RAIL-M, avec des usages interdits |
+| Qwen3 4B (IA) | Apache 2.0 |
+| Whisper, whisper.cpp, llama.cpp, ONNX Runtime | MIT |
+| Bibliothèques Rust | [Liste et textes](licences/) |
+
+Les images de Nova ont été générées avec ChatGPT.
+
+## Compiler
+
+Place d'abord `protoc.exe` ([Protocol Buffers](https://github.com/protocolbuffers/protobuf/releases)) dans `tools/`.
+
+```powershell
+cargo test
+cargo build --release
+```
+
+L'exécutable est créé dans `target\release\Copilot.exe`.
+
+Pour créer l'installateur :
+
+```powershell
+npx @tauri-apps/cli@2 build --config installateur/tauri.installateur.json
+```
+
+Le dossier `moteurs/` n'est pas dans le dépôt. Il faut y mettre les programmes de llama.cpp (`ia`), whisper.cpp (`ecoute`) et ONNX Runtime (`voix`), avec leurs licences et les réglages de Supertonic 3. L'installateur contient Nova et ces moteurs. Les modèles (environ 3,4 Go) sont téléchargés au premier lancement.
+
+## Organisation
+
+| Dossier | Contenu |
+|---|---|
+| `src/view.rs` | Lecture des trames et alertes |
+| `src/actions.rs` | Raccourcis affichés |
+| `src/commands.rs` | Phrases comprises à l'oral et réponses |
+| `src/listen.rs`, `src/speak.rs`, `src/tts.rs` | Micro, voix, voix intégrée |
+| `src/motors.rs`, `src/setup.rs` | Moteurs de l'IA et de l'écoute, téléchargement au premier lancement |
+| `src/brain.rs` | Discussion avec l'IA locale |
+| `src/keys.rs` | Raccourci pour parler |
+| `src/sim.rs` | Mode simulé |
+| `src/main.rs` | Fenêtre et connexion |
+| `ui/` | Interface, avec les poses de Nova |
+| `sdk/` | Extrait non modifié du SDK Star Citizen 5.0.4 de CIG, sous sa licence (`sdk/LICENSE`) |
+| `tools/protoc.exe` | Compilateur Protocol Buffers, utilisé seulement pour compiler |
+
+À chaque nouvelle version du jeu, il faut remplacer `sdk/` par le SDK correspondant et recompiler.

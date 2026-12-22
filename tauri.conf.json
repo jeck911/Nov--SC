@@ -1,0 +1,24 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Copilot",
+  "version": "0.1.0",
+  "identifier": "local.copilot.telemetrie",
+  "build": { "frontendDist": "ui" },
+  "bundle": { "active": false, "icon": ["icons/icon.ico"] },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "title": "Nova (projet non officiel)",
+        "width": 1360,
+        "height": 860,
+        "minWidth": 1180,
+        "minHeight": 760,
+        "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required"
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; media-src blob:; connect-src ipc: http://ipc.localhost"
+    }
+  }
+}

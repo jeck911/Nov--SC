@@ -1,0 +1,17 @@
+Nova, copilote non officiel pour Star Citizen. Gratuit, usage non commercial.
+
+This project is unofficial and independent. It is neither endorsed nor supported
+by Roberts Space Industries or Cloud Imperium Games.
+
+Aide et vie privée : https://discord.gg/9xQUyYUkmh
+
+Ce que Nova utilise :
+- SDK Star Citizen de CIG : dossier « sdk » ici.
+- Supertonic 3 (voix, OpenRAIL-M, avec des usages interdits listés dans son
+  « Attachment A », que chaque utilisateur doit respecter) et ONNX Runtime (MIT) :
+  dossier « moteurs/voix ».
+- Qwen3 4B (IA, Apache 2.0) et llama.cpp (MIT) : dossier « moteurs/ia ».
+- Whisper et whisper.cpp (écoute, MIT) : dossier « moteurs/ecoute ».
+- Bibliothèques Rust : « Bibliotheques Rust.txt ».
+
+Images de Nova générées avec ChatGPT.

@@ -1,0 +1,45 @@
+{
+  "productName": "Nova",
+  "bundle": {
+    "active": true,
+    "targets": [
+      "nsis"
+    ],
+    "publisher": "Projet non officiel",
+    "shortDescription": "Copilote non officiel pour Star Citizen",
+    "resources": {
+      "moteurs/ia/*.dll": "moteurs/ia/",
+      "moteurs/ia/*.exe": "moteurs/ia/",
+      "moteurs/ia/LICEN*": "moteurs/ia/",
+      "moteurs/ecoute/*.dll": "moteurs/ecoute/",
+      "moteurs/ecoute/*.exe": "moteurs/ecoute/",
+      "moteurs/ecoute/LICEN*": "moteurs/ecoute/",
+      "moteurs/voix/*.dll": "moteurs/voix/",
+      "moteurs/voix/*.txt": "moteurs/voix/",
+      "moteurs/voix/onnx/*.json": "moteurs/voix/onnx/",
+      "moteurs/voix/voix/*.json": "moteurs/voix/voix/",
+      "sdk/LICENSE": "licences/sdk/LICENSE",
+      "sdk/NOTICE": "licences/sdk/NOTICE",
+      "sdk/THIRD_PARTY_LICENSES.md": "licences/sdk/THIRD_PARTY_LICENSES.md",
+      "sdk/THIRD_PARTY_NOTICES.txt": "licences/sdk/THIRD_PARTY_NOTICES.txt",
+      "sdk/TRADEMARKS.md": "licences/sdk/TRADEMARKS.md",
+      "sdk/LICENSES/*": "licences/sdk/LICENSES/",
+      "licences/*.txt": "licences/",
+      "installateur/conditions.txt": "licences/Conditions de Nova.txt"
+    },
+    "windows": {
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper"
+      },
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": [
+          "French"
+        ],
+        "installerIcon": "icons/icon.ico",
+        "installerHooks": "installateur/hooks.nsh"
+      }
+    },
+    "licenseFile": "installateur/conditions.txt"
+  }
+}

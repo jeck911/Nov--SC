@@ -1,0 +1,63 @@
+﻿NOVA, COPILOTE NON OFFICIEL POUR STAR CITIZEN
+
+This project is unofficial and independent. It is neither endorsed nor supported by Roberts Space Industries or Cloud Imperium Games.
+
+1. CE QUE FAIT NOVA
+Nova affiche les données que Star Citizen met à disposition par sa télémétrie officielle, parle avec toi et envoie au jeu les actions que tu demandes toi-même, par un bouton ou à voix haute. Elle ne joue pas à ta place.
+
+2. SES LIMITES
+Nova est gratuite et fournie telle quelle, sans garantie. Son IA et sa voix sont artificielles : elle peut mal comprendre ou se tromper. Elle peut cesser de marcher après une mise à jour du jeu. L'IA utilise environ 3 Go de mémoire de la carte graphique et les modèles environ 3,4 Go de disque.
+
+3. TES DONNÉES
+Les données du jeu, ta voix et tes discussions restent sur ton PC et ne sont pas enregistrées. Le micro n'est ouvert que pendant que tu maintiens le bouton. Ta phrase secrète et ta clé ElevenLabs sont gardées dans le coffre de Windows, seulement si tu les enregistres ; tu peux les effacer dans Nova.
+Nova va sur Internet pour :
+- télécharger ses modèles une fois, depuis Hugging Face ;
+- télécharger les composants Visual C++ chez Microsoft, s'ils manquent à l'installation ;
+- envoyer des phrases fixes, sans donnée du jeu, à ElevenLabs, si tu choisis cette voix.
+Ces services voient alors ton adresse IP, comme pour tout téléchargement.
+
+4. AIDE ET VIE PRIVÉE
+Serveur Discord =SEPT= : https://discord.gg/9xQUyYUkmh
+
+5. LA VOIX : USAGES INTERDITS
+La voix vient du modèle Supertonic 3, sous licence BigScience Open RAIL-M. En installant Nova, tu acceptes de respecter le paragraphe 5 et l'annexe A de cette licence, reproduite ici en anglais. La licence complète est installée dans « moteurs\voix ».
+
+Attachment A
+
+Use Restrictions
+
+You agree not to use the Model or Derivatives of the Model:
+(a) In any way that violates any applicable national, federal, state, local or international law
+or regulation;
+(b) For the purpose of exploiting, harming or attempting to exploit or harm minors in any
+way;
+(c) To generate or disseminate verifiably false information and/or content with the purpose of
+harming others;
+(d) To generate or disseminate personal identifiable information that can be used to harm an
+individual;
+(e) To generate or disseminate information and/or content (e.g. images, code, posts, articles),
+and place the information and/or content in any context (e.g. bot generating tweets)
+without expressly and intelligibly disclaiming that the information and/or content is
+machine generated;
+(f) To defame, disparage or otherwise harass others;
+(g) To impersonate or attempt to impersonate (e.g. deepfakes) others without their consent;
+(h) For fully automated decision making that adversely impacts an individual’s legal rights or
+otherwise creates or modifies a binding, enforceable obligation;
+(i) For any use intended to or which has the effect of discriminating against or harming
+individuals or groups based on online or offline social behavior or known or predicted
+personal or personality characteristics;
+(j) To exploit any of the vulnerabilities of a specific group of persons based on their age,
+social, physical or mental characteristics, in order to materially distort the behavior of a
+person pertaining to that group in a manner that causes or is likely to cause that person or
+another person physical or psychological harm;
+(k) For any use intended to or which has the effect of discriminating against individuals or
+groups based on legally protected characteristics or categories;
+(l) To provide medical advice and medical results interpretation;
+(m) To generate or disseminate information for the purpose to be used for administration of
+justice, law enforcement, immigration or asylum processes, such as predicting an
+individual will commit fraud/crime commitment (e.g. by text profiling, drawing causal
+relationships between assertions made in documents, indiscriminate and
+arbitrarily-targeted use).
+
+6. AUTRES LICENCES
+Les licences du SDK de Cloud Imperium Games, de Qwen3, de Whisper, de llama.cpp, d'ONNX Runtime et des autres composants sont installées avec Nova et s'ouvrent depuis « À propos ».

@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Nova</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<aside>
+  <div class="brand"><svg width="34" height="34" viewBox="0 0 34 34" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="17" cy="17" r="15" stroke-width="1.5" stroke-dasharray="20 5"/><circle cx="17" cy="17" r="9" stroke-width="2"/><circle cx="17" cy="17" r="3.5" fill="currentColor"/></svg><div><b>Nova</b><small>Centre de commande</small></div></div>
+  <nav>
+    <button type="button" data-tab="auto"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 0 1 14-5l2 2M20 4v5h-5M20 12a8 8 0 0 1-14 5l-2-2M4 20v-5h5"/></svg>Vue automatique</button>
+    <button type="button" data-tab="ship"><svg viewBox="0 0 24 24"><path d="M12 3l3 8 6 5v2l-6-1-3 4-3-4-6 1v-2l6-5z"/></svg>Vaisseau</button>
+    <button type="button" data-tab="foot"><svg viewBox="0 0 24 24"><path d="M12 3a3 3 0 1 0 0 6a3 3 0 1 0 0-6M5 21v-4a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v4"/></svg>À pied</button>
+    <button type="button" id="voice-open"><svg viewBox="0 0 24 24"><path d="M4 10v4h4l5 4V6L8 10zM16 9a4 4 0 0 1 0 6M18.500 6a8 8 0 0 1 0 12"/></svg>Voix de Nova</button>
+    <button type="button" id="board" hidden><svg viewBox="0 0 24 24"><path d="M7 20V4M3 8l4-4 4 4M17 4v16M13 16l4 4 4-4"/></svg>Monter, descendre</button>
+    <button type="button" id="about-open"><svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M12 11v5M12 7.500v.5"/></svg>À propos</button>
+  </nav>
+  <section id="nova">
+    <img id="pose" src="nova/normal.png" alt="" width="609" height="520">
+    <p id="heard"></p>
+    <p id="says" aria-live="polite"></p>
+    <div id="sound"><button type="button" id="mute" aria-pressed="false" aria-label="Couper la voix de Nova" title="Couper la voix de Nova"><svg viewBox="0 0 24 24"><path d="M4 10v4h4l5 4V6L8 10z"/><path class="on" d="M16 9a4 4 0 0 1 0 6M18.500 6a8 8 0 0 1 0 12"/><path class="off" d="M17 9.500l5 5M22 9.500l-5 5"/></svg></button><input id="volume" type="range" min="0" max="100" step="5" aria-label="Volume de la voix de Nova"></div>
+  </section>
+</aside>
+
+<div id="deck">
+  <header>
+    <button id="link" type="button"><i id="dot"></i><span id="link-text">Connexion</span></button>
+    <div id="clock"><small id="date"></small><b id="hour"></b></div>
+    <div class="who"><h1 id="title">Nova</h1><small id="subtitle"></small></div>
+  </header>
+
+  <main>
+    <section class="panel" id="p-short"><h2>Raccourcis</h2><div id="buttons"></div></section>
+    <section class="panel" id="picture">
+    <svg id="ship-art" viewBox="0 0 500 500" role="img" aria-label="Boucliers autour du vaisseau">
+      <defs><radialGradient id="deep"><stop offset="0" stop-color="#0d4a78"/><stop offset="1" stop-color="#041226"/></radialGradient></defs><g class="globe" fill="none" stroke="#1f8fc4" aria-hidden="true"><circle cx="250" cy="250" r="150" fill="url(#deep)" stroke="#2fc8f5" stroke-opacity=".7"/><ellipse cx="250" cy="250" rx="42" ry="150" opacity=".3"/><ellipse cx="250" cy="250" rx="93" ry="150" opacity=".3"/><ellipse cx="250" cy="250" rx="132" ry="150" opacity=".3"/><ellipse cx="250" cy="151" rx="113" ry="18" opacity=".3"/><ellipse cx="250" cy="199" rx="141" ry="23" opacity=".3"/><ellipse cx="250" cy="250" rx="150" ry="24" opacity=".3"/><ellipse cx="250" cy="301" rx="141" ry="23" opacity=".3"/><ellipse cx="250" cy="349" rx="113" ry="18" opacity=".3"/></g>
+      <g id="shields" fill="none" stroke-width="14" stroke-linecap="round"></g>
+      <g stroke="#041022" stroke-width="2" stroke-linejoin="round">
+        <path d="M222 215L142 272L142 306L222 292Z" fill="#3f9fd0"/>
+        <path d="M278 215L358 272L358 306L278 292Z" fill="#2a739f"/>
+        <path d="M150 252h20v72h-20z" fill="#8fd8f7"/>
+        <path d="M330 252h20v72h-20z" fill="#3f9fd0"/>
+        <path d="M250 128C270 148 280 180 280 215L284 320L268 352L232 352L216 320L220 215C220 180 230 148 250 128Z" fill="#d3f1ff"/>
+        <path d="M250 128C270 148 280 180 280 215L284 320L268 352L250 352Z" fill="#86c5e6"/>
+        <path d="M250 152C261 165 265 182 265 200L235 200C235 182 239 165 250 152Z" fill="#062440"/>
+        <path d="M216 318L188 356L222 346Z" fill="#3f9fd0"/>
+        <path d="M284 318L312 356L278 346Z" fill="#2a739f"/>
+      </g>
+      <g id="shield-text" text-anchor="middle"></g>
+    </svg>
+    <svg id="foot-art" viewBox="0 0 470 450" role="img" aria-label="Combinaison du joueur">
+      <g class="globe" fill="none" stroke="#1f8fc4" aria-hidden="true"><circle cx="235" cy="235" r="205" fill="url(#deep)" stroke="#2fc8f5" stroke-opacity=".7"/><ellipse cx="235" cy="235" rx="57" ry="205" opacity=".3"/><ellipse cx="235" cy="235" rx="127" ry="205" opacity=".3"/><ellipse cx="235" cy="235" rx="180" ry="205" opacity=".3"/><ellipse cx="235" cy="100" rx="154" ry="25" opacity=".3"/><ellipse cx="235" cy="165" rx="193" ry="31" opacity=".3"/><ellipse cx="235" cy="235" rx="205" ry="33" opacity=".3"/><ellipse cx="235" cy="305" rx="193" ry="31" opacity=".3"/><ellipse cx="235" cy="370" rx="154" ry="25" opacity=".3"/></g>
+      <path d="M62 345C75 300 120 282 170 274L300 274C350 282 395 300 408 345A205 205 0 0 1 62 345Z" fill="#3f9fd0"/>
+      <path d="M235 274L300 274C350 282 395 300 408 345A205 205 0 0 1 235 440Z" fill="#2a739f"/>
+      <path d="M172 262h126v30c0 22-126 22-126 0z" fill="#0f3a5c"/>
+      <path d="M140 180C140 105 180 72 235 72S330 105 330 180C330 235 300 280 235 280S140 235 140 180Z" fill="#d3f1ff"/>
+      <path d="M235 72C290 72 330 105 330 180C330 235 300 280 235 280Z" fill="#86c5e6"/>
+      <path d="M160 178C160 140 185 122 235 122S310 140 310 178C310 215 285 238 235 238S160 215 160 178Z" fill="#062440"/>
+      <path d="M176 172C178 150 198 138 226 137C202 146 190 160 186 184Z" fill="#35d6ff"/>
+      <path d="M165 335h140v66h-140z" fill="#041022"/>
+      <path d="M176 370h30l9-18 14 34 12-26 6 10h47" fill="none" stroke="#35d6ff" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+      <g text-anchor="middle">
+        <text class="big" x="50" y="50" id="heart"></text><text class="small" x="50" y="72">Cœur</text>
+        <text class="big" x="420" y="50" id="body"></text><text class="small" x="420" y="72">Corps</text>
+      </g>
+    </svg>
+    </section>
+    <div class="side">
+      <section class="panel" id="contract">
+        <h2>Contrat suivi <span id="c-giver"></span></h2>
+        <h3 id="c-title"></h3>
+        <p id="c-goal"></p>
+        <div id="c-steps" aria-hidden="true"></div>
+        <div class="row"><span class="dim" id="c-count"></span><strong id="c-time"></strong></div>
+      </section>
+      <section class="panel" id="p-feed"><h2>Flux en direct</h2><ul id="feed"></ul></section>
+    </div>
+  </main>
+
+  <div id="status">
+    <section class="panel"><h2>État actuel</h2><div id="gauges"></div></section>
+    <section class="panel"><h2>Situation</h2><div id="facts"></div></section>
+  </div>
+
+  <footer>
+    <i class="line"></i>
+    <button id="mic" type="button" aria-pressed="false"><span class="wave" aria-hidden="true"></span><span><b id="mic-text">Maintiens pour parler</b><small id="mic-hint"></small></span><span class="wave" aria-hidden="true"></span></button>
+    <i class="line"></i>
+  </footer>
+</div>
+
+<dialog id="setup" aria-labelledby="setup-title">
+  <form id="setup-form">
+    <h2 id="setup-title">Connexion au jeu</h2>
+    <ol>
+      <li>Dans Star Citizen, ouvre Options, puis « Comms, FOIP, VR &amp; Head Tracking ».</li>
+      <li>Mets « Game Telemetry » et « Game Telemetry Actions » sur Yes.</li>
+      <li>Laisse « Local Services Access » sur Local Only.</li>
+      <li>Copie « Game Telemetry Passphrase » et colle-la ici.</li>
+    </ol>
+    <label for="phrase">Phrase secrète du jeu</label>
+    <input id="phrase" type="password" autocomplete="off" spellcheck="false" maxlength="200">
+    <label class="check"><input id="remember" type="checkbox"> La retenir dans le coffre de Windows</label>
+    <p id="setup-error" role="alert"></p>
+    <div class="actions">
+      <button type="submit" class="main">Connecter</button>
+      <button type="button" id="sim">Mode simulé</button>
+      <button type="button" id="forget">Oublier la phrase</button>
+      <button type="button" id="close">Fermer</button>
+    </div>
+    <p class="dim legal">Les données du jeu restent sur ce PC. Projet non officiel et indépendant, ni approuvé ni pris en charge par Roberts Space Industries ou Cloud Imperium Games.</p>
+  </form>
+</dialog>
+<dialog id="models" aria-labelledby="models-title">
+  <h2 id="models-title">Bienvenue à bord</h2>
+  <p class="dim">Pour que Nova puisse t'écouter, réfléchir et parler, elle doit télécharger ses modèles une seule fois. Ensuite, tout se passe sur ton PC, sans Internet.</p>
+  <progress id="models-bar" max="1" value="0" hidden aria-labelledby="models-title"></progress>
+  <p id="models-text" aria-live="off"></p>
+  <p id="models-error" role="alert"></p>
+  <div class="actions"><button type="button" class="main" id="models-go">Télécharger</button><button type="button" id="models-later">Plus tard</button></div>
+</dialog>
+<dialog id="about" aria-labelledby="about-title">
+  <h2 id="about-title">À propos de Nova</h2>
+  <p>Un copilote gratuit pour Star Citizen. Images de Nova générées avec ChatGPT.</p>
+  <p class="dim">Projet non officiel et indépendant, ni approuvé ni pris en charge par Roberts Space Industries ou Cloud Imperium Games.</p>
+  <h3>Ta vie privée</h3>
+  <ul class="dim">
+    <li>Les données du jeu, ta voix et tes discussions restent sur ton PC. Elles ne sont pas enregistrées.</li>
+    <li>Le micro n'est ouvert que pendant que tu maintiens le bouton.</li>
+    <li>Ta phrase secrète et ta clé ElevenLabs sont gardées dans le coffre de Windows, seulement si tu les enregistres.</li>
+    <li>Nova va sur Internet pour télécharger ses modèles une fois (Hugging Face) et, si tu choisis ElevenLabs, pour envoyer des phrases fixes sans donnée du jeu.</li>
+  </ul>
+  <h3>Aide et questions</h3>
+  <p class="dim">Pour un problème ou une question sur ta vie privée, écris sur le serveur Discord =SEPT= : discord.gg/9xQUyYUkmh</p>
+  <p id="about-error" role="alert"></p>
+  <div class="actions"><button type="button" class="main" id="about-discord">Ouvrir Discord</button><button type="button" id="about-licences">Voir les licences</button><button type="button" id="about-close">Fermer</button></div>
+</dialog>
+<dialog id="voice" aria-labelledby="voice-title">
+  <h2 id="voice-title">Voix de Nova</h2>
+  <p class="dim">Maintiens le bouton, parle normalement, puis relâche. Nova discute avec toi et exécute les demandes comme « sors le train ».</p>
+  <label for="bind">Raccourci pour parler</label>
+  <div class="actions"><button type="button" id="bind">Choisir un bouton</button><button type="button" id="unbind">Effacer</button></div>
+  <p class="dim" id="bind-text" aria-live="polite"></p>
+  <label for="engine">Retour audio</label>
+  <select id="engine">
+    <option value="off">Aucun, texte seulement</option>
+    <option value="nova">Nova (intégrée, sur ce PC)</option>
+    <option value="windows">Windows (sur ce PC)</option>
+    <option value="voicebox">Voicebox (sur ce PC)</option>
+    <option value="elevenlabs">ElevenLabs (en ligne)</option>
+  </select>
+  <div id="key-box">
+    <label for="key">Clé ElevenLabs</label>
+    <div class="actions"><input id="key" type="password" autocomplete="off" spellcheck="false" maxlength="200"><button type="button" id="key-save">Enregistrer</button></div>
+    <p class="dim">Seules des phrases fixes sont envoyées à ElevenLabs. Tout ce qui contient des données du jeu est lu sur ce PC. Pour effacer la clé, enregistre un champ vide.</p>
+  </div>
+  <div id="voice-box"><label for="voice-list">Voix</label><select id="voice-list"></select></div>
+  <label class="check"><input id="alerts" type="checkbox"> Lire les alertes urgentes à voix haute</label>
+  <p id="voice-error" role="alert"></p>
+  <details><summary>Ce que tu peux dire</summary><p id="phrases" class="dim"></p></details>
+  <div class="actions"><button type="button" class="main" id="voice-test">Écouter</button><button type="button" id="voice-close">Fermer</button></div>
+</dialog>
+<script src="app.js"></script>
+</body>
+</html>

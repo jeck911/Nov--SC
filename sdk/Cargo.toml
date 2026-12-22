@@ -1,0 +1,39 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/sc-telemetry-proto",
+    "crates/sc-telemetry-client",
+    "crates/sc-telemetry-mock",
+    "crates/sc-field-catalog",
+]
+# The Telemetry Viewer is a Tauri app with its own lockfile and target settings.
+exclude = ["tools/telemetry-viewer/src-tauri"]
+
+[workspace.package]
+version = "0.2.0"
+edition = "2021"
+rust-version = "1.88"
+license-file = "LICENSE"
+repository = "https://github.com/cig-oss/starcitizen-sdk"
+publish = false
+
+[workspace.dependencies]
+sc-telemetry-proto = { path = "crates/sc-telemetry-proto" }
+sc-telemetry-mock = { path = "crates/sc-telemetry-mock" }
+sc-field-catalog = { path = "crates/sc-field-catalog" }
+
+bytes = "1"
+http = "1"
+http-body = "1"
+parking_lot = "0.12"
+prost = "0.14"
+serde = { version = "1", features = ["derive"] }
+thiserror = "2"
+tokio = { version = "1", features = ["full"] }
+tokio-stream = { version = "0.1", features = ["net"] }
+toml = "0.8"
+tonic = "0.14"
+tonic-prost = "0.14"
+tonic-prost-build = "0.14"
+tower = "0.5"
+tracing = "0.1"

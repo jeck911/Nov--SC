@@ -1,0 +1,133 @@
+//! Les moteurs fournis avec Nova : l'IA (llama.cpp) et l'écoute (whisper.cpp).
+//! Nova les lance sans fenêtre, sur ce PC seulement, et Windows les arrête avec elle.
+
+use std::{
+    fs,
+    net::TcpListener,
+    os::windows::{io::AsRawHandle, process::CommandExt},
+    path::PathBuf,
+    process::{Child, Command, Stdio},
+    sync::{Mutex, OnceLock},
+    time::{Duration, Instant},
+};
+
+use windows::Win32::{
+    Foundation::HANDLE,
+    System::JobObjects::{
+        AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation, SetInformationJobObject,
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    },
+};
+
+const NO_WINDOW: u32 = 0x0800_0000;
+const PATIENCE: Duration = Duration::from_secs(90);
+
+/// Un dossier de « moteurs », à côté du programme ou un peu plus haut pendant le développement.
+pub fn folder(name: &str) -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let depth = if cfg!(test) { 8 } else { 4 };
+    exe.ancestors().skip(1).take(depth).map(|p| p.join("moteurs").join(name)).find(|p| p.is_dir())
+}
+
+/// La moitié des cœurs au plus : le jeu garde le reste.
+pub fn threads() -> usize {
+    std::thread::available_parallelism().map_or(4, |n| n.get() / 2).clamp(2, 8)
+}
+
+pub struct Motor {
+    folder: &'static str,
+    program: &'static str,
+    model: &'static str,
+    options: &'static [&'static str],
+    running: Mutex<Option<(Child, u16)>>,
+}
+
+pub static MIND: Motor = Motor {
+    folder: "ia",
+    program: "llama-server.exe",
+    model: "gguf",
+    options: &["--ctx-size", "4096", "--parallel", "1", "--no-webui"],
+    running: Mutex::new(None),
+};
+pub static EARS: Motor = Motor {
+    folder: "ecoute",
+    program: "whisper-server.exe",
+    model: "bin",
+    options: &["--language", "fr"],
+    running: Mutex::new(None),
+};
+
+impl Motor {
+    /// L'adresse du moteur, démarré si besoin. Bloquant pendant le chargement.
+    pub fn address(&self) -> Result<String, String> {
+        let mut running = self.running.lock().map_err(|e| e.to_string())?;
+        if let Some((child, port)) = running.as_mut() {
+            if matches!(child.try_wait(), Ok(None)) {
+                return Ok(format!("http://127.0.0.1:{port}"));
+            }
+        }
+        *running = None;
+        let (mut child, port) = self.start()?;
+        let address = format!("http://127.0.0.1:{port}");
+        let ping: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(2))).build().into();
+        let start = Instant::now();
+        while ping.get(format!("{address}/health")).call().is_err() {
+            if !matches!(child.try_wait(), Ok(None)) || start.elapsed() > PATIENCE {
+                let _ = child.kill();
+                return Err(format!("{} n'a pas démarré.", self.program));
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        *running = Some((child, port));
+        Ok(address)
+    }
+
+    fn start(&self) -> Result<(Child, u16), String> {
+        let folder = folder(self.folder).ok_or_else(|| format!("Le dossier « moteurs/{} » manque.", self.folder))?;
+        let model = fs::read_dir(&folder)
+            .map_err(|e| e.to_string())?
+            .filter_map(|f| Some(f.ok()?.path()))
+            .find(|p| p.extension().is_some_and(|x| x == self.model))
+            .ok_or_else(|| format!("Le modèle manque dans « moteurs/{} ».", self.folder))?;
+        // Un port libre, choisi par Windows.
+        let port = TcpListener::bind("127.0.0.1:0").and_then(|l| l.local_addr()).map_err(|e| e.to_string())?.port();
+        let child = Command::new(folder.join(self.program))
+            .current_dir(&folder)
+            .arg("--model").arg(model)
+            .args(["--host", "127.0.0.1", "--port", &port.to_string(), "--threads", &threads().to_string()])
+            .args(self.options)
+            .env("LLAMA_API_KEY", secret())
+            .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())
+            .creation_flags(NO_WINDOW)
+            .spawn()
+            .map_err(|e| format!("{} : {e}", self.program))?;
+        leash(&child);
+        Ok((child, port))
+    }
+}
+
+/// Un mot de passe tiré à chaque lancement : une page web ne peut pas utiliser l'IA à l'insu du joueur.
+pub fn secret() -> &'static str {
+    static SECRET: OnceLock<String> = OnceLock::new();
+    SECRET.get_or_init(|| {
+        use std::hash::{BuildHasher, RandomState};
+        (0..4).map(|i| format!("{:016x}", RandomState::new().hash_one(i))).collect()
+    })
+}
+
+/// Attache le moteur à Nova : même si elle plante, Windows l'arrête.
+fn leash(child: &Child) {
+    static JOB: OnceLock<Option<usize>> = OnceLock::new();
+    let job = JOB.get_or_init(|| unsafe {
+        let job = CreateJobObjectW(None, None).ok()?;
+        let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits as *const _ as _, size_of_val(&limits) as u32).ok()?;
+        Some(job.0 as usize)
+    });
+    if let Some(job) = job {
+        unsafe {
+            let _ = AssignProcessToJobObject(HANDLE(*job as _), HANDLE(child.as_raw_handle()));
+        }
+    }
+}
