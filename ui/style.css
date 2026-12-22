@@ -45,7 +45,9 @@ main{flex:1;min-height:0;display:grid;gap:14px;grid-template-columns:250px minma
 #picture{gap:0;padding:10px;align-items:center;background:radial-gradient(circle at 50% 44%,rgb(24 120 190/.35),transparent 62%),var(--panel)}
 #picture{position:relative}
 #ship-art{flex:1;min-height:0;width:100%}
-.foot #ship-art,.ship #body,.foot #p-you{display:none}
+#community{position:absolute;left:12px;bottom:52px}
+#marks{flex:none;text-wrap:balance;margin:4px 0 0;font-size:13.4px;line-height:1.25;text-align:center;color:var(--dim)}
+.foot #ship-art,.ship #body,.ship #sweep,.foot #p-you{display:none}
 #body{flex:1;min-height:0;width:100%;display:grid;grid-template-columns:1fr minmax(0,1.2fr) 1fr}
 .figure{min-height:0;position:relative}.figure svg{position:absolute;width:100%;height:100%}
 .l4{--level:#4df0b4}.l3{--level:#ffd34d}.l2{--level:#ff9d5c}.l1{--level:#ff4d61}

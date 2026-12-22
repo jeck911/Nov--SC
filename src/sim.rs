@@ -164,7 +164,7 @@ impl Sim {
         };
         VehicleState {
             name: "Vaisseau d'essai".into(),
-            manufacturer: "Chantier Nova".into(),
+            manufacturer: "Roberts Space Industries".into(),
             r#type: VehicleType::Spaceship.into(),
             lights_enabled: self.lights,
             flight: Some(VehicleFlight {

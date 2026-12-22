@@ -210,7 +210,12 @@ function drawShields(faces, on) {
     labels.children[i].setAttribute('class', alive ? shade(level) : 'off');
   });
 }
-// Le sigle du constructeur, dans un écusson dessiné pour Nova : aucun logo du jeu.
+// Les logos du Fan Kit officiel, jamais modifiés. Sans logo, un vaisseau dessiné et un écusson montrent les initiales du constructeur.
+const LOGOS = [['roberts space', 'rsi'], ['musashi', 'misc'], ...['aegis', 'anvil', 'aopoa', 'argo', 'banu', 'consolidated', 'crusader', 'drake', 'esperia', 'gatac', 'greycat', 'kruger', 'mirai', 'misc', 'origin', 'tumbril'].map(n => [n, n]), ['grey', 'greys']];
+$('community').addEventListener('error', () => { $('community').hidden = true; });
+const missing = new Set();
+const logoOf = maker => { const name = (maker ?? '').toLowerCase(), file = LOGOS.find(([start]) => name.startsWith(start))?.[1]; return missing.has(file) ? undefined : file; };
+$('logo').addEventListener('error', () => missing.add($('logo').dataset.name));
 const initials = maker => { const words = (maker ?? '').split(/[^A-Za-zÀ-ÿ0-9']+/).filter(Boolean); return (words.length > 1 ? words.map(w => w[0]).join('') : words[0] ?? '').slice(0, 4).toUpperCase(); };
 const metres = m => m == null ? NONE : m >= 1e9 ? `${num(m / 1e9, 1)} M km` : m >= 1000 ? `${num(m / 1000, 1)} km` : `${num(m)} m`;
 
@@ -236,8 +241,10 @@ function render({ link, view: v }) {
   // Le mode de vol et le ping restent possibles à la voix.
   fill($('buttons'), ship ? v.ship_buttons.filter(b => b.id !== 'mode' && b.id !== 'ping') : v.foot_buttons, makeButton, updateButton);
   drawShields(s?.shields ?? [], s?.shields_on);
-  const sigle = initials(s?.maker);
-  text($('badge-text'), sigle); $('badge').style.display = sigle ? '' : 'none';
+  const sigle = initials(s?.maker), logo = logoOf(s?.maker);
+  if (logo && $('logo').dataset.name !== logo) { $('logo').dataset.name = logo; $('logo').setAttribute('href', `logos/${logo}.png`); }
+  $('logo').style.display = logo ? '' : 'none'; $('craft').style.display = logo ? 'none' : '';
+  text($('badge-text'), sigle); $('badge').style.display = sigle && !logo ? '' : 'none';
   text($('ship-name'), s?.name ?? 'Aucun vaisseau'); text($('ship-maker'), s ? s.maker : 'Prends les commandes');
   fill($('facts'), [{ name: 'Vitesse', value: s?.speed == null ? NONE : `${num(s.speed)} m/s` },
     { name: 'Altitude', value: metres(s?.altitude) }], makeFact, updateFact);

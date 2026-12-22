@@ -58,6 +58,12 @@ Nova est gratuite et non commerciale. Elle utilise :
 
 Les images de Nova ont été générées avec ChatGPT.
 
+Les logos des constructeurs viennent du [Fan Kit officiel](https://robertsspaceindustries.com/en/fankit) et ne sont pas modifiés, seulement réduits pour l'affichage. Ils ne sont pas dans ce dépôt et ne sont pas couverts par ses licences : pour les afficher dans ta propre version, accepte l'accord du Fan Kit et place-les dans `ui/logos/`. Sans eux, Nova affiche les initiales du constructeur.
+
+> This site is not endorsed by or affiliated with the Cloud Imperium or Roberts Space Industries group of companies. All game content and materials are copyright Cloud Imperium Rights LLC and Cloud Imperium Rights Ltd.. Star Citizen®, Squadron 42®, Roberts Space Industries®, and Cloud Imperium® are registered trademarks of Cloud Imperium Rights LLC. All rights reserved.
+>
+> Star Citizen®, Roberts Space Industries® and Cloud Imperium® are registered trademarks of Cloud Imperium Rights LLC
+
 ## Compiler
 
 Place d'abord `protoc.exe` ([Protocol Buffers](https://github.com/protocolbuffers/protobuf/releases)) dans `tools/`.

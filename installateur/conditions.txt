@@ -2,6 +2,12 @@
 
 This project is unofficial and independent. It is neither endorsed nor supported by Roberts Space Industries or Cloud Imperium Games.
 
+Les logos des constructeurs de vaisseaux sont issus du Fan Kit officiel de Star Citizen. Ils ne sont pas modifiés, seulement réduits pour l'affichage. Ils appartiennent à Cloud Imperium.
+
+This site is not endorsed by or affiliated with the Cloud Imperium or Roberts Space Industries group of companies. All game content and materials are copyright Cloud Imperium Rights LLC and Cloud Imperium Rights Ltd.. Star Citizen®, Squadron 42®, Roberts Space Industries®, and Cloud Imperium® are registered trademarks of Cloud Imperium Rights LLC. All rights reserved.
+
+Star Citizen®, Roberts Space Industries® and Cloud Imperium® are registered trademarks of Cloud Imperium Rights LLC
+
 1. CE QUE FAIT NOVA
 Nova affiche les données que Star Citizen met à disposition par sa télémétrie officielle, parle avec toi et envoie au jeu les actions que tu demandes toi-même, par un bouton ou à voix haute. Elle ne joue pas à ta place.
 

@@ -31,7 +31,7 @@
         <radialGradient id="base-s"><stop offset="0" stop-color="#35d6ff" stop-opacity=".5"/><stop offset="1" stop-color="#35d6ff" stop-opacity="0"/></radialGradient></defs>
       <circle cx="320" cy="196" r="112" fill="url(#grid-s)"/>
       <g id="shields"></g>
-      <g transform="translate(320 200) scale(.8) translate(-250 -240)">
+      <g id="craft" transform="translate(320 200) scale(.8) translate(-250 -240)">
         <g class="shape" fill="url(#holo-s)"><path d="M222 215L142 272L142 306L222 292Z"/><path d="M278 215L358 272L358 306L278 292Z"/><path d="M150 252h-20v72h20z"/><path d="M350 252h20v72h-20z"/><path d="M216 318L188 356L222 346Z"/><path d="M284 318L312 356L278 346Z"/><path d="M250 128C270 148 280 180 280 215L284 320L268 352L232 352L216 320L220 215C220 180 230 148 250 128Z"/></g>
         <path d="M222 215L142 272L142 306L222 292ZM278 215L358 272L358 306L278 292ZM150 252h-20v72h20zM350 252h20v72h-20zM216 318L188 356L222 346ZM284 318L312 356L278 346ZM250 128C270 148 280 180 280 215L284 320L268 352L232 352L216 320L220 215C220 180 230 148 250 128Z" fill="url(#scan-s)"/>
         <path class="visor" d="M250 152C261 165 265 182 265 200L235 200C235 182 239 165 250 152Z"/>
@@ -40,6 +40,7 @@
       </g>
       <g id="shield-text" text-anchor="middle"></g>
       <g id="badge" transform="translate(320 320)"><path d="M-24 0L-14 -14H14L24 0L14 14H-14Z"/><text id="badge-text" y="5" text-anchor="middle"></text></g>
+      <image id="logo" x="205" y="115" width="230" height="190"/>
       <text id="ship-name" x="320" y="360" text-anchor="middle"></text><text id="ship-maker" x="320" y="379" text-anchor="middle"></text>
     </svg>
     <div id="body"><div class="dials" id="dials-l"></div><div class="figure"><svg id="foot-art" class="holo" viewBox="130 16 240 484" role="img" aria-label="Ton personnage">
@@ -57,6 +58,8 @@
     </svg></div><div class="dials" id="dials-r"></div></div>
       <i id="sweep" aria-hidden="true"></i>
       <h1 id="title">Nova</h1><p id="subtitle"></p>
+      <img id="community" src="logos/communaute.png" alt="Star Citizen, Made by the Community" width="72" height="72">
+      <p id="marks" lang="en">Star Citizen®, Roberts Space Industries® and Cloud Imperium® are registered trademarks of Cloud Imperium Rights LLC</p>
     </section>
     <div class="side" id="right">
       <section class="panel" id="p-trip" hidden><h2>Voyage quantum</h2><h3 id="trip-to"></h3><div class="facts" id="trip"></div></section>
@@ -126,6 +129,9 @@
   </ul>
   <h3>Aide et questions</h3>
   <p class="dim">Pour un problème ou une question sur ta vie privée, écris sur le serveur Discord =SEPT= : discord.gg/9xQUyYUkmh</p>
+  <h3>Logos des constructeurs</h3>
+  <p>Ils sont issus du Fan Kit officiel de Star Citizen. Ils ne sont pas modifiés, seulement réduits pour l'affichage.</p>
+  <p class="dim" lang="en">This site is not endorsed by or affiliated with the Cloud Imperium or Roberts Space Industries group of companies. All game content and materials are copyright Cloud Imperium Rights LLC and Cloud Imperium Rights Ltd.. Star Citizen®, Squadron 42®, Roberts Space Industries®, and Cloud Imperium® are registered trademarks of Cloud Imperium Rights LLC. All rights reserved.</p>
   <p id="about-error" role="alert"></p>
   <div class="actions"><button type="button" class="main" id="about-discord">Ouvrir Discord</button><button type="button" id="about-licences">Voir les licences</button><button type="button" id="about-close">Fermer</button></div>
 </dialog>
