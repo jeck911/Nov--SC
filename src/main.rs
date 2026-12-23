@@ -3,6 +3,7 @@
 mod brain;
 mod keys;
 mod listen;
+mod market;
 mod memory;
 mod motors;
 mod setup;
@@ -24,6 +25,8 @@ use copilot_core::{
     commands::{self, Kind, Near, COMMANDS},
     lingo::{self, Meaning, Question},
     sim::{self, Sim},
+    trace::{self, Trail},
+    trade,
     view::{self, View},
     watch::Watch,
 };
@@ -59,8 +62,19 @@ static FORGET: AtomicBool = AtomicBool::new(false);
 
 /// La discussion libre (Whisper et l'IA) prend plusieurs Go : elle reste éteinte tant que le joueur ne l'allume pas.
 static CHAT: AtomicBool = AtomicBool::new(false);
+/// L'écoute fine seule : Whisper écoute les ordres, sans charger l'IA.
+static FINE: AtomicBool = AtomicBool::new(false);
+/// Whisper travaille-t-il, pour la discussion ou pour l'écoute fine ?
+fn whisper_on() -> bool {
+    CHAT.load(Ordering::SeqCst) || FINE.load(Ordering::SeqCst)
+}
+/// Ce que prend l'écoute fine, avec de la marge pour le jeu.
+const FINE_NEEDS: u64 = 1_500_000_000;
+const NO_ORDER: &str = "Je ne connais pas d'ordre comme ça. Pour discuter, allume « Discussion ».";
 /// L'IA et l'écoute fine prennent environ 2 Go : on garde de la marge pour le jeu.
 const CHAT_NEEDS: u64 = 2_500_000_000;
+/// Sans Whisper, Windows ne reconnaît que les phrases prévues.
+const NOT_LISTED: &str = "Je n'ai pas reconnu cette phrase, alors je n'ai rien fait. Pour parler plus librement, allume « Écoute fine » dans les réglages.";
 const NOT_HEARD: &str = "Je n'ai pas compris, alors je n'ai rien fait. Dis un ordre court, comme « sors le train ».";
 
 #[derive(Default)]
@@ -73,7 +87,7 @@ struct Voices {
 struct Spoken {
     heard: String,
     reply: String,
-    /// La pose de Nova.
+    /// La pose de Trix.
     mood: &'static str,
 }
 
@@ -134,6 +148,17 @@ impl Mode {
         }
     }
 
+    /// Pourquoi la connexion au jeu s'est coupée.
+    fn problem(&self) -> Option<String> {
+        match self {
+            Mode::Game { rx, .. } => match &*rx.status.borrow() {
+                ConnectionStatus::Disconnected { last_error } => last_error.clone(),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
     /// Remplace le mode et arrête l'ancienne connexion. Vrai si le jeu avait refusé la phrase.
     fn replace(&mut self, next: Mode) -> bool {
         *WATCH.lock().unwrap() = Watch::default();
@@ -159,7 +184,9 @@ fn eleven_vault() -> Result<keyring::Entry, String> {
 }
 
 fn eleven_key() -> Option<String> {
-    eleven_vault().ok()?.get_password().ok()
+    let key = eleven_vault().ok()?.get_password().ok()?;
+    memory::hide(&key);
+    Some(key)
 }
 
 fn remove(entry: keyring::Entry) -> Result<(), String> {
@@ -198,6 +225,7 @@ fn dial(app: &App, phrase: Passphrase) {
 
 #[tauri::command]
 async fn connect(app: State<'_, App>, phrase: String, remember: bool) -> Result<(), String> {
+    memory::hide(&phrase);
     let parsed = Passphrase::parse(&phrase)
         .map_err(|_| "Cette phrase n'est pas valide. Copie-la à nouveau depuis le jeu.".to_owned())?
         .ok_or("Colle d'abord la phrase secrète du jeu.")?;
@@ -258,6 +286,7 @@ async fn send<A: AsRef<str>>(
     let status = sc_telemetry_client::trigger_game_action(&link, action.as_ref(), None)
         .await
         .map_err(|_| commands::NO_ANSWER)?;
+    memory::trace(&format!("Envoyé au jeu : {} · réponse : {status:?}", action.as_ref()));
     actions::explain(status).map_err(|e| {
         let view = app.0.lock().unwrap().snapshot().view;
         actions::precise(e, action.as_ref(), &view)
@@ -307,6 +336,10 @@ struct Talk {
     chat: brain::Chat,
     /// Pour varier les petites phrases.
     turn: usize,
+    /// La dernière demande de commerce, pour comprendre « et dans Stanton ? » ou « quinze ».
+    deal: Option<(trade::Ask, Instant)>,
+    /// Une question de prix dont le nom n'a pas été compris : le joueur peut redire juste le nom.
+    unnamed: Option<(trade::Side, Instant)>,
     /// Les étapes de la réponse, pour le journal.
     trace: Vec<String>,
 }
@@ -326,13 +359,13 @@ fn seconds(since: Instant) -> String {
 impl Talk {
     /// Répond à un son : une commande si c'en est une, sinon la discussion.
     async fn listen(&mut self, app: &App, wav: Vec<u8>, guess: Option<Heard>) -> Spoken {
-        // Sans la discussion, l'ordre part tout de suite avec ce que Windows a compris.
-        if !CHAT.load(Ordering::SeqCst) {
+        // Sans Whisper, l'ordre part tout de suite avec ce que Windows a compris.
+        if !whisper_on() {
             return match guess {
                 Some(heard) => self.reply(app, heard).await,
                 None => {
                     self.trace.push("Compris : rien".into());
-                    failed(String::new(), NOT_HEARD.into())
+                    failed(String::new(), NOT_LISTED.into())
                 }
             };
         }
@@ -357,6 +390,9 @@ impl Talk {
             self.trace.push("Compris : à retenir".into());
             return Spoken { heard: text, reply, mood: "contente" };
         }
+        if let Some(spoken) = self.trade(app, &text, &guess).await {
+            return spoken;
+        }
         let waiting = self.pending.is_some_and(|(_, until, _)| Instant::now() < until);
         // Un simple « oui » sans rien à confirmer fait partie de la discussion.
         if let Some(command) = commands::spoken(&text).filter(|c| c.kind != Kind::Confirm || waiting || !commands::plain(&text).ends_with("oui")) {
@@ -371,7 +407,7 @@ impl Talk {
                 return self.reply(app, Heard { id: question.id.into(), text }).await;
             }
         }
-        // Un sujet connu, mais sans action, ou deux ordres d'un coup : Nova le dit, et n'envoie rien.
+        // Un sujet connu, mais sans action, ou deux ordres d'un coup : Trix le dit, et n'envoie rien.
         let clear = match lingo::understand(&text) {
             Some(Meaning::Unable) => Some(("sans action connue", commands::UNABLE)),
             Some(Meaning::Several) => Some(("plusieurs ordres", commands::SEVERAL)),
@@ -395,7 +431,7 @@ impl Talk {
             self.trace.push("Compris : ordre inconnu".into());
             return failed(text, commands::UNKNOWN_ORDER.into());
         }
-        // Ce que Nova sait déjà n'attend pas l'IA : c'est immédiat, et exact.
+        // Ce que Trix sait déjà n'attend pas l'IA : c'est immédiat, et exact.
         let known = match lingo::question(&text) {
             Some(Question::State(info)) => Some(commands::answer(info, &app.0.lock().unwrap().snapshot().view)),
             Some(Question::Ammo) => Some(commands::NO_AMMO.into()),
@@ -405,8 +441,14 @@ impl Talk {
         if let Some(reply) = known {
             self.turn += 1;
             self.trace.push("Compris : réponse directe".into());
-            self.note(&text, &reply);
+            if CHAT.load(Ordering::SeqCst) {
+                self.note(&text, &reply);
+            }
             return Spoken { heard: text, reply, mood: "contente" };
+        }
+        if !CHAT.load(Ordering::SeqCst) {
+            self.trace.push("Compris : aucun ordre".into());
+            return failed(text, NO_ORDER.into());
         }
         let start = Instant::now();
         let reply = self.chat(app, &text).await;
@@ -417,14 +459,53 @@ impl Talk {
         }
     }
 
+    /// Les prix, la soute et la sécurité des lieux : des réponses exactes, sans IA.
+    async fn trade(&mut self, app: &App, text: &str, guess: &Option<Heard>) -> Option<Spoken> {
+        let view = app.0.lock().unwrap().snapshot().view;
+        // Whisper écrit parfois mal un nom ou un nombre que Windows, lui, a reconnu dans sa liste.
+        let windows = guess.as_ref().filter(|g| g.id == listen::PRICES).and_then(|g| trade::ask(&g.text));
+        let deal = self.deal.take().filter(|(_, at)| at.elapsed() < Duration::from_secs(120)).map(|(deal, _)| deal);
+        // Sans marchandise citée, on parle de celle d'avant ; sinon, de la soute.
+        let asked = trade::merge(trade::ask(text), windows).filter(|a| *a != trade::Ask::Hold || !matches!(deal, Some(trade::Ask::Good(..))) || trade::next(deal.clone().unwrap(), text).is_none());
+        let lost = self.unnamed.take().filter(|(_, at)| at.elapsed() < Duration::from_secs(60)).map(|(side, _)| side);
+        let question = asked.or_else(|| deal.and_then(|deal| trade::next(deal, text))).or_else(|| lost.and_then(|side| trade::named(text, side)));
+        if question.is_none() {
+            self.unnamed = trade::unnamed(text).map(|side| (side, Instant::now()));
+        }
+        let reply = if let Some(question) = question {
+            let wanted = trade::wanted(text);
+            self.trace.push(format!("Compris : commerce, {question:?}, {wanted:?}"));
+            self.deal = Some((question.clone(), Instant::now()));
+            let start = Instant::now();
+            let reply = blocking(move || Ok(market::ask(question, &wanted, &view))).await.unwrap_or_else(|e| e);
+            self.trace.push(format!("Prix : {}", seconds(start)));
+            reply
+        } else {
+            let reply = trade::safety(text, &view)?;
+            self.trace.push("Compris : sécurité du lieu".into());
+            reply
+        };
+        if CHAT.load(Ordering::SeqCst) {
+            self.note(text, &reply);
+        }
+        Some(Spoken { heard: text.to_owned(), reply, mood: "contente" })
+    }
+
     fn ask(&mut self, command: &'static commands::Command, text: String) -> Spoken {
         self.pending = Some((command, Instant::now() + PATIENCE, Wait::Meant));
         self.trace.push(format!("Compris : peut-être « {} »", command.phrases[0]));
         failed(text, format!("Tu veux dire « {} » ? Réponds oui ou non.", command.phrases[0]))
     }
 
-    /// Exécute une commande reconnue. Aux questions, Nova répond avec les données du jeu, sans IA : c'est immédiat et exact.
+    /// Exécute une commande reconnue. Aux questions, Trix répond avec les données du jeu, sans IA : c'est immédiat et exact.
     async fn reply(&mut self, app: &App, heard: Heard) -> Spoken {
+        if heard.id == listen::PRICES {
+            let text = heard.text.clone();
+            return match self.trade(app, &text, &None).await {
+                Some(spoken) => spoken,
+                None => failed(text, NOT_HEARD.into()),
+            };
+        }
         let (reply, mood) = self.hear(app, &heard).await.unwrap_or_default();
         if CHAT.load(Ordering::SeqCst) {
             self.note(&heard.text, &reply);
@@ -520,7 +601,7 @@ impl Talk {
         if target.is_empty() || before.is_empty() {
             return (command.reply.to_owned(), "contente");
         }
-        // Nova ne dit que c'est fait que si le vaisseau a vraiment changé de mode.
+        // Trix ne dit que c'est fait que si le vaisseau a vraiment changé de mode.
         let start = Instant::now();
         while flight_mode(app) != target {
             if start.elapsed() > SWITCH {
@@ -587,14 +668,14 @@ enum Said {
     Speech(Vec<u8>, Option<Heard>, u64, Instant),
 }
 
-/// Ouvre les oreilles de Nova et le raccourci.
+/// Ouvre les oreilles de Trix et le raccourci.
 fn listen_up(handle: &tauri::AppHandle) {
     let (tx, mut rx) = mpsc::unbounded_channel::<Said>();
     let ui = handle.clone();
     // Un nouvel appui remplace la réponse en préparation.
     let turn = Arc::new(AtomicU64::new(0));
     let current = turn.clone();
-    let mic = Arc::new(Mic::new(|| CHAT.load(Ordering::SeqCst), move |ear| {
+    let mic = Arc::new(Mic::new(whisper_on, move |ear| {
         let (step, level, problem) = match ear {
             Ear::Heard(heard) => {
                 let _ = tx.send(Said::Command(heard, Instant::now()));
@@ -672,12 +753,17 @@ async fn speak(
         return Ok(tauri::ipc::Response::new(audio.clone()));
     }
     let fixed = commands::is_fixed(&text);
+    let (start, said) = (Instant::now(), format!("{} « {voice} », {} lettres", if engine == Engine::Trix { "Trix".into() } else { format!("{engine:?}") }, text.chars().count()));
     let audio = tauri::async_runtime::spawn_blocking(move || {
         let secret = (engine == Engine::Elevenlabs).then(eleven_key).flatten();
         speak::say(engine, &voice, &text, secret.as_deref())
     })
     .await
-    .map_err(|e| e.to_string())??;
+    .map_err(|e| e.to_string())
+    .and_then(|r| r);
+    *VOICE.lock().unwrap() = Some((engine, audio.as_ref().map(drop).map_err(Clone::clone)));
+    memory::trace(&format!("Voix : {said}, {}{}", seconds(start), audio.as_ref().err().map(|e| format!(" · Erreur : {e}")).unwrap_or_default()));
+    let audio = audio?;
     if fixed {
         state.cache.lock().unwrap().insert(key, audio.clone());
     }
@@ -687,6 +773,7 @@ async fn speak(
 #[tauri::command]
 fn save_eleven_key(key: String) -> Result<(), String> {
     let key = key.trim();
+    memory::hide(key);
     if key.is_empty() {
         return remove(eleven_vault()?);
     }
@@ -710,6 +797,17 @@ fn wipe(what: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Une erreur ou un choix de l'interface, pour le journal technique.
+#[tauri::command]
+fn trace(text: String) {
+    memory::trace(&format!("Interface : {}", text.chars().take(300).collect::<String>()));
+}
+
+#[tauri::command]
+fn in_development() -> bool {
+    memory::DEVELOPMENT
+}
+
 /// Ouvre l'aide, les licences, la mémoire ou le journal. L'interface choisit parmi des cibles fixes, jamais une adresse libre.
 #[tauri::command]
 fn open(what: &str) -> Result<(), String> {
@@ -720,8 +818,9 @@ fn open(what: &str) -> Result<(), String> {
             .and_then(|exe| exe.ancestors().skip(1).take(4).map(|p| p.join("licences")).find(|p| p.is_dir()))
             .ok_or("Le dossier « licences » manque.")?
             .into_os_string(),
-        "memoire" => memory::home().ok_or("Le dossier de Nova manque.")?.into(),
+        "memoire" => memory::home().ok_or("Le dossier de Trix manque.")?.into(),
         "journal" => memory::journal().filter(|p| p.is_file()).ok_or("Le journal est encore vide.")?.into_os_string(),
+        "technique" => memory::technical().filter(|p| p.is_file()).ok_or("Le journal est encore vide.")?.into_os_string(),
         _ => return Err("Inconnu.".into()),
     };
     std::process::Command::new("explorer").arg::<std::ffi::OsString>(target).spawn().map(drop).map_err(|e| e.to_string())
@@ -729,8 +828,8 @@ fn open(what: &str) -> Result<(), String> {
 
 /// Ce qu'il reste à télécharger au premier lancement, en octets.
 #[tauri::command]
-fn models_missing(chat: bool) -> u64 {
-    setup::missing(chat)
+fn models_missing(pack: setup::Pack) -> u64 {
+    setup::missing(pack)
 }
 
 /// Allume ou éteint la discussion. L'éteindre arrête l'IA et Whisper, et rend toute leur mémoire.
@@ -754,8 +853,30 @@ async fn discuss(on: bool) -> Result<(), String> {
             ready?;
         }
         if !CHAT.load(Ordering::SeqCst) {
-            motors::EARS.stop();
             motors::MIND.stop();
+        }
+        if !whisper_on() {
+            motors::EARS.stop();
+        }
+        Ok(())
+    })
+    .await
+}
+
+/// Allume ou éteint l'écoute fine des ordres. Si la discussion est allumée, Whisper sert déjà.
+#[tauri::command]
+async fn fine_ear(on: bool) -> Result<(), String> {
+    let free = motors::free_memory();
+    if on && !whisper_on() && free < FINE_NEEDS {
+        return Err(format!("Il reste {} Go de mémoire libre, et l'écoute fine en demande 1,5. J'écoute avec Windows en attendant.", format!("{:.1}", free as f64 / 1e9).replace('.', ",")));
+    }
+    blocking(move || {
+        if on {
+            motors::EARS.address()?;
+        }
+        FINE.store(on, Ordering::SeqCst);
+        if !whisper_on() {
+            motors::EARS.stop();
         }
         Ok(())
     })
@@ -763,13 +884,74 @@ async fn discuss(on: bool) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn models_download(app: tauri::AppHandle, chat: bool) {
-    std::thread::spawn(move || setup::download(&app, chat));
+fn models_download(app: tauri::AppHandle, pack: setup::Pack) {
+    std::thread::spawn(move || setup::download(&app, pack));
 }
 
 #[tauri::command]
 async fn update_check() -> Result<Option<update::Update>, String> {
-    blocking(update::check).await
+    blocking(|| {
+        let found = update::check();
+        *GITHUB.lock().unwrap() = Some(found.as_ref().map(drop).map_err(Clone::clone));
+        found
+    })
+    .await
+}
+
+/// Le dernier essai de GitHub et de la voix, pour le panneau d'état.
+static GITHUB: Mutex<Option<Result<(), String>>> = Mutex::new(None);
+static VOICE: Mutex<Option<(Engine, Result<(), String>)>> = Mutex::new(None);
+
+#[derive(Serialize)]
+struct Service {
+    name: &'static str,
+    /// « ok », « off » (éteint ou pas encore essayé, c'est normal) ou « bad ».
+    state: &'static str,
+    note: String,
+}
+
+/// L'état de chaque service. `check` interroge vraiment UEX et GitHub : seulement sur un clic.
+#[tauri::command]
+async fn services(app: State<'_, App>, check: bool) -> Result<Vec<Service>, String> {
+    let problem = app.0.lock().unwrap().problem();
+    blocking(move || {
+        if check {
+            std::thread::scope(|s| {
+                s.spawn(market::ping);
+                s.spawn(|| *GITHUB.lock().unwrap() = Some(update::check().map(drop)));
+            });
+        }
+        let service = |name, (state, note): (&'static str, String)| Service { name, state, note };
+        let tried = |last: Option<Result<(), String>>, fine: &str, never: &str| match last {
+            Some(Ok(())) => ("ok", fine.to_owned()),
+            Some(Err(e)) => ("bad", e),
+            None => ("off", never.to_owned()),
+        };
+        let motor = |on: bool, alive: Option<bool>, fine: &str, off: &str| match (on, alive) {
+            (true, Some(true)) => ("ok", fine.to_owned()),
+            (true, Some(false)) => ("bad", "Le moteur s'est arrêté. Éteins puis rallume cette option.".into()),
+            (true, None) => ("off", "Le moteur démarre à la première phrase.".into()),
+            _ => ("off", off.to_owned()),
+        };
+        let voice = VOICE.lock().unwrap().clone();
+        let online = matches!(voice, Some((Engine::Elevenlabs, _)));
+        let mut list = vec![
+            service("Voix", tried(voice.map(|v| v.1), if online { "ElevenLabs répond." } else { "Sur ton PC." }, "Pas encore utilisée.")),
+            service("Écoute fine", motor(whisper_on(), motors::EARS.alive(), "Whisper, sur ton PC.", "Éteinte. Windows écoute tes ordres.")),
+            service("Discussion", motor(CHAT.load(Ordering::SeqCst), motors::MIND.alive(), "IA sur ton PC.", "Éteinte.")),
+            service("Prix UEX", match market::last() {
+                Some((at, None)) => ("ok", format!("Répond. Dernier échange il y a {} min.", at.elapsed().as_secs() / 60)),
+                Some((_, Some(e))) => ("bad", e),
+                None => ("off", "Pas encore demandés.".into()),
+            }),
+            service("Mises à jour", tried(GITHUB.lock().unwrap().clone(), "GitHub répond.", "Pas encore vérifiées.")),
+        ];
+        if let Some(problem) = problem {
+            list.insert(0, service("Détail du jeu", ("bad", problem)));
+        }
+        Ok(list)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -777,11 +959,26 @@ async fn update_install(app: tauri::AppHandle) -> Result<(), String> {
     blocking(move || update::install(&app)).await
 }
 
+/// L'onglet Commerce. `hold` remplace ce qu'on transporte ; sans lui, on relit seulement.
+#[tauri::command]
+async fn board(app: State<'_, App>, hold: Option<Vec<trade::Load>>) -> Result<market::Board, String> {
+    let view = app.0.lock().unwrap().snapshot().view;
+    blocking(move || {
+        if let Some(hold) = hold {
+            market::set_hold(hold);
+        }
+        market::board(&view)
+    })
+    .await
+}
+
 /// Un exemple de phrase par commande, pour l'aide.
 #[tauri::command]
 fn phrases() -> Vec<&'static str> {
-    COMMANDS.iter().filter(|c| c.kind != Kind::Wake).map(|c| c.phrases[0]).collect()
+    COMMANDS.iter().filter(|c| c.kind != Kind::Wake).map(|c| c.phrases[0]).chain(["où vendre du titane", "où acheter du titane", "je transporte du titane", "où vendre ma cargaison"]).collect()
 }
+
+const CLOSED: &str = "Trix se ferme";
 
 fn main() {
     tauri::Builder::default()
@@ -789,22 +986,35 @@ fn main() {
         .manage(Voices::default())
         .invoke_handler(tauri::generate_handler![
             connect, forget, simulate, sim_board, press, emotes, emote, hold, bind, learn, voices, speak,
-            save_eleven_key, has_eleven_key, phrases, models_missing, models_download, discuss, open, wipe, update_check, update_install
+            save_eleven_key, has_eleven_key, phrases, models_missing, models_download, discuss, fine_ear, board, services, trace, in_development, open, wipe, update_check, update_install
         ])
         .setup(|app| {
             if let Ok(folder) = app.path().app_data_dir() {
                 memory::settle_in(folder);
             }
-            memory::log(concat!("Nova ", env!("CARGO_PKG_VERSION"), " démarre"));
+            if memory::last_line().is_some_and(|l| !l.ends_with(CLOSED)) {
+                memory::trace("La dernière fois, Trix ne s'est pas fermée normalement");
+            }
+            memory::log(concat!("Trix ", env!("CARGO_PKG_VERSION"), " démarre"));
+            memory::trace(&format!("PC : {} cœurs, mémoire libre {:.1} Go", std::thread::available_parallelism().map_or(0, |n| n.get()), motors::free_memory() as f64 / 1e9));
+            let usual = std::panic::take_hook();
+            std::panic::set_hook(Box::new(move |crash| {
+                memory::trace(&format!("PLANTAGE : {crash}"));
+                usual(crash);
+            }));
             listen_up(app.handle());
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 let state = handle.state::<App>();
                 let saved = vault().ok().and_then(|v| v.get_password().ok());
+                if let Some(phrase) = &saved {
+                    memory::hide(phrase);
+                }
                 if let Some(Ok(Some(phrase))) = saved.map(|p| Passphrase::parse(&p)) {
                     dial(&state, phrase);
                 }
                 let mut tick = tokio::time::interval(TICK);
+                let (mut trail, mut lost, mut checked) = (Trail::default(), None, Instant::now());
                 loop {
                     tick.tick().await;
                     let snapshot = state.0.lock().unwrap().snapshot();
@@ -812,14 +1022,34 @@ fn main() {
                     let fresh = std::mem::take(&mut WATCH.lock().unwrap().fresh);
                     for (alert, why) in fresh {
                         memory::log(&format!("Alerte {} : {} (raison : {why})", alert.level, alert.text));
+                        memory::trace(&format!("État : {}", trace::numbers(&snapshot.view)));
+                    }
+                    if let Some(change) = trail.step(snapshot.link, &snapshot.view) {
+                        memory::trace(&format!("Jeu : {change}"));
+                    }
+                    let problem = state.0.lock().unwrap().problem();
+                    if problem.is_some() && problem != lost {
+                        memory::trace(&format!("Connexion : {}", problem.as_deref().unwrap_or_default()));
+                        lost = problem;
+                    } else if snapshot.link == "connected" {
+                        lost = None;
+                    }
+                    if checked.elapsed() > Duration::from_secs(300) {
+                        checked = Instant::now();
+                        memory::trace(&format!("Mémoire libre : {:.1} Go · {}", motors::free_memory() as f64 / 1e9, trace::numbers(&snapshot.view)));
                     }
                     let _ = handle.emit("snapshot", snapshot);
                 }
             });
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("impossible de démarrer l'application");
+        .build(tauri::generate_context!())
+        .expect("impossible de démarrer l'application")
+        .run(|_, event| {
+            if let tauri::RunEvent::Exit = event {
+                memory::trace(CLOSED);
+            }
+        });
 }
 
 #[cfg(test)]
@@ -894,7 +1124,7 @@ mod tests {
         ] {
             assert_eq!(talk.answer(&app, said.into(), None).await.reply, expected, "{said}");
         }
-        assert!(commands::is_fixed(&talk.answer(&app, "Merci Nova !".into(), None).await.reply));
+        assert!(commands::is_fixed(&talk.answer(&app, "Merci Trix !".into(), None).await.reply));
     }
 
     #[tokio::test]
@@ -918,7 +1148,7 @@ mod tests {
         let (app, mut talk) = (app(), Talk::default());
         let start = Instant::now();
         assert_eq!(talk.listen(&app, Vec::new(), Some(heard("lights_off"))).await.reply, "J'éteins les feux.");
-        assert_eq!(talk.listen(&app, Vec::new(), None).await.reply, NOT_HEARD);
+        assert_eq!(talk.listen(&app, Vec::new(), None).await.reply, NOT_LISTED);
         assert!(!talk.listen(&app, Vec::new(), Some(heard("ask_fuel"))).await.reply.is_empty());
         assert!(start.elapsed() < Duration::from_millis(100), "{:?}", start.elapsed());
     }
@@ -937,7 +1167,7 @@ mod tests {
             "Active le quantum.",
             "Éteins le moteur.",
             "Il y a quoi dans la station ?",
-            "Salut Nova, comment tu vas aujourd'hui ?",
+            "Salut Trix, comment tu vas aujourd'hui ?",
             "Tu peux sortir le train d'atterrissage s'il te plaît ?",
             "Tu crois que j'ai assez de carburant pour continuer ?",
             "Où en est mon contrat ?",
@@ -948,12 +1178,70 @@ mod tests {
             "Je m'ennuie un peu, on fait quoi ?",
             "Où est-ce que je peux acheter un bouclier ?",
         ] {
-            let wav = speak::say(Engine::Nova, "douce", said, None).unwrap();
+            let wav = speak::say(Engine::Trix, "douce", said, None).unwrap();
             let start = Instant::now();
             let text = blocking({ let wav = wav.clone(); move || brain::transcribe(&wav) }).await;
             let heard = start.elapsed();
             let answer = talk.listen(&app, wav, None).await;
             println!("\nDIT     {said}\nENTENDU {text:?} ({heard:?})\nNOVA    {} [{}] ({:?})", answer.reply, answer.mood, start.elapsed() - heard);
+        }
+    }
+
+    /// L'écoute fine exécute les ordres sans charger l'IA : cargo test --release ecoute_fine -- --ignored --nocapture
+    #[tokio::test]
+    #[ignore]
+    async fn ecoute_fine_sans_ia() {
+        let (app, mut talk) = (App(Mutex::new(Mode::Sim(Sim::new(now_ms())))), Talk::default());
+        fine_ear(true).await.unwrap();
+        for (said, order) in [("Appelle l'ATC.", true), ("Tu peux allumer les phares s'il te plaît ?", true), ("Raconte-moi une petite blague de pilote.", false)] {
+            let wav = calm_start(&speak::say(Engine::Trix, "douce", said, None).unwrap());
+            let start = Instant::now();
+            let answer = talk.listen(&app, wav, None).await;
+            println!("DIT {said} | ENTENDU {} | NOVA {} ({:?})", answer.heard, answer.reply, start.elapsed());
+            assert_eq!(answer.reply != NO_ORDER, order);
+        }
+        assert!(!motors::MIND.running());
+        fine_ear(false).await.unwrap();
+        assert!(!motors::EARS.running());
+    }
+
+    /// Le nom dit puis écouté, seul et devant un ordre : cargo test --release le_nom -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn le_nom_est_bien_entendu() {
+        for voice in ["douce", "homme", "femme-a", "homme-d"] {
+            for said in ["Trix.", "Salut Trix, ça va ?", "Trix, éteins les moteurs.", "Trix, sors le train."] {
+                let wav = calm_start(&speak::say(Engine::Trix, voice, said, None).unwrap());
+                let text = brain::transcribe(&wav).unwrap().unwrap_or_default();
+                println!("{voice:8} {said:28} -> {text:34} {:?}", commands::spoken(&text).map(|c| c.id));
+            }
+        }
+    }
+
+    /// Les questions de prix, dites puis écoutées : cargo test --release prix_entendus -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn prix_entendus() {
+        for voice in ["douce", "homme"] {
+            for said in ["Trix, dis-moi où vendre le Savrilium.", "Où vendre du titane ?", "Où vendre mon or ?", "Où acheter du Laranite ?", "Où vendre du Quantanium ?", "Où vendre du Bexalite ?", "Où vendre de l'Agricium ?", "Où vendre du Stileron ?",
+                "Je transporte quarante SCU de titane.", "Où vendre ma cargaison ?", "On est en zone sécurisée ?", "Où vendre des fournitures médicales ?", "Ajoute aussi quinze or.", "Ajoute aussi dix SCU d'aluminium.", "Et dans Stanton, en zone sécurisée ?", "Dans quel système on est ?"] {
+                let text = brain::transcribe(&calm_start(&speak::say(Engine::Trix, voice, said, None).unwrap())).unwrap().unwrap_or_default();
+                println!("{voice:6} {said:40} -> {text:44} {:?} {}", (trade::ask(&text), trade::follows(&text), commands::spoken(&text).map(|c| c.id)), if trade::safety(&text, &View::default()).is_some() { "sécurité" } else { "" });
+            }
+        }
+        motors::EARS.stop();
+    }
+
+    /// Des phrases en WAV et la grammaire, pour les faire écouter à Windows : COPILOT_SONS=dossier cargo test --release sons_pour_windows -- --ignored
+    #[test]
+    #[ignore]
+    fn sons_pour_windows() {
+        let folder = std::path::PathBuf::from(std::env::var("COPILOT_SONS").unwrap());
+        std::fs::write(folder.join("prix.grxml"), trade::grammar()).unwrap();
+        for voice in ["douce", "homme", "homme-a"] {
+            for (i, said) in ["Trix, ajoute cinquante SCU de Savrilium dans la soute.", "Ajoute dans la soute du Savrilium.", "Trix, dis-moi où vendre le Savrilium.", "Je transporte vingt SCU de titane.", "Enlève le Savrilium de la soute.", "Où vendre ma cargaison ?", "Où acheter du titane ?", "Ajoute cent vingt SCU d'or.", "Bonjour, il fait beau aujourd'hui.", "Sors le train d'atterrissage.", "Ajoute aussi quinze or.", "Ajoute aussi dix SCU d'aluminium.", "Où est-ce que je vends le Savrilium ?", "Et dans Stanton, en zone sécurisée ?", "Où vendre mon Savrilium dans Stanton ?", "Quinze SCU."].iter().enumerate() {
+                std::fs::write(folder.join(format!("{voice}-{i}.wav")), calm_start(&speak::say(Engine::Trix, voice, said, None).unwrap())).unwrap();
+            }
         }
     }
 
@@ -981,7 +1269,7 @@ mod tests {
         let mut good = 0;
         for voice in ["douce", "vive", "homme"] {
             for (said, id) in SAID {
-                let wav = speak::say(Engine::Nova, voice, said, None).unwrap();
+                let wav = speak::say(Engine::Trix, voice, said, None).unwrap();
                 let wav = calm_start(&wav);
                 let start = Instant::now();
                 let text = blocking(move || brain::transcribe(&wav)).await.unwrap().unwrap_or_default();
@@ -1005,14 +1293,14 @@ mod tests {
     #[test]
     #[ignore]
     fn temps_de_la_voix() {
-        speak::say(Engine::Nova, "douce", "Bonjour.", None).unwrap();
+        speak::say(Engine::Trix, "douce", "Bonjour.", None).unwrap();
         for text in [
             "Je passe en navigation.",
             "Tu as 74 % d'hydrogène, ce qui est juste assez pour faire le trajet.",
             "Tu as 74 % d'hydrogène, ce qui est juste assez pour faire le trajet. Si tu veux aller plus loin, tu vas devoir faire un ravitaillement. Sinon, on peut continuer comme ça, et je te préviens dès que ça baisse trop.",
         ] {
             let start = Instant::now();
-            let wav = speak::say(Engine::Nova, "douce", text, None).unwrap();
+            let wav = speak::say(Engine::Trix, "douce", text, None).unwrap();
             println!("{:>5} ms de calcul pour {:.1} s de parole", start.elapsed().as_millis(), (wav.len() - 44) as f32 / 48_000.);
         }
     }

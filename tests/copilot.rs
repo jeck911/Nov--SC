@@ -199,7 +199,7 @@ fn nova_repond_aux_questions() {
 #[test]
 fn une_question_n_est_pas_une_commande() {
     let id = |t: &str| copilot_core::commands::spoken(t).map(|c| c.id);
-    assert_eq!(id("Nova, est-ce que tu peux sortir le train d'atterrissage, s'il te plaît ?"), Some("gear_down"));
+    assert_eq!(id("Trix, est-ce que tu peux sortir le train d'atterrissage, s'il te plaît ?"), Some("gear_down"));
     assert_eq!(id("Allume les phares."), Some("lights_on"));
     assert_eq!(id("Éjection !"), Some("eject"));
     assert_eq!(id("Tu crois que je dois sortir le train ?"), None);
@@ -207,7 +207,7 @@ fn une_question_n_est_pas_une_commande() {
     assert_eq!(id("Raconte-moi une blague."), None);
 }
 
-/// Phrases dites en jeu le 22 décembre 2026 : Nova disait « c'est fait » sans rien envoyer.
+/// Phrases dites en jeu le 22 décembre 2026 : Trix disait « c'est fait » sans rien envoyer.
 #[test]
 fn un_ordre_part_ou_nova_dit_qu_elle_n_a_rien_fait() {
     use copilot_core::commands::{spoken, unknown_order};
@@ -220,7 +220,7 @@ fn un_ordre_part_ou_nova_dit_qu_elle_n_a_rien_fait() {
         assert_eq!(id(order), None, "{order}");
         assert!(unknown_order(order), "{order}");
     }
-    for talk in ["Nova. Comment ça va ?", "N'éteins pas les feux.", "Tu crois que je dois sortir le train ?", "On va utiliser un petit vaisseau de combat aujourd'hui."] {
+    for talk in ["Trix. Comment ça va ?", "N'éteins pas les feux.", "Tu crois que je dois sortir le train ?", "On va utiliser un petit vaisseau de combat aujourd'hui."] {
         assert_eq!(id(talk), None, "{talk}");
         assert!(!unknown_order(talk), "{talk}");
     }
@@ -286,8 +286,8 @@ fn des_boucliers_qui_remontent_ne_sont_pas_un_probleme() {
     // NAV, puis SCM : l'ancien niveau un instant, puis zéro, puis la recharge.
     let nav = std::iter::repeat_n((1., true), 100);
     let climb = (0..300).map(|i| (i as f32 / 300., false));
-    assert_eq!(shield_story(nav.chain([(1., false), (1., false)]).chain(climb)), []);
-    // Ils restent à zéro : Nova le dit, après quelques secondes.
+    assert!(shield_story(nav.chain([(1., false), (1., false)]).chain(climb)).is_empty());
+    // Ils restent à zéro : Trix le dit, après quelques secondes.
     let stuck = shield_story(std::iter::repeat_n((1., true), 10).chain(std::iter::repeat_n((0.05, false), 150)));
     assert!(stuck[0] >= 60 && stuck[0] <= 75, "{stuck:?}");
     // En plein combat, la chute est dite tout de suite.
@@ -356,7 +356,7 @@ fn les_mots_simplifies_ne_melangent_pas_deux_ordres() {
 #[test]
 fn nova_retient_les_mots_exacts() {
     use copilot_core::commands::to_remember;
-    assert_eq!(to_remember("Nova, retiens que mon vaisseau préféré est le Meteor.").as_deref(), Some("mon vaisseau préféré est le Meteor"));
+    assert_eq!(to_remember("Trix, retiens que mon vaisseau préféré est le Meteor.").as_deref(), Some("mon vaisseau préféré est le Meteor"));
     assert_eq!(to_remember("Souviens-toi que je m'appelle Zed !").as_deref(), Some("je m'appelle Zed"));
     assert_eq!(to_remember("Tu retiens bien ?"), None);
     assert_eq!(to_remember("Retiens."), None);
@@ -375,7 +375,7 @@ fn des_mots_deformes_font_poser_la_question() {
     }
     // Une discussion reste une discussion.
     for talk in [
-        "Salut !", "Salut Nova, comment tu vas aujourd'hui ?", "Raconte-moi une blague.", "Je m'ennuie un peu.", "Il fait beau ici.", "Merci beaucoup.", "Tu es drôle.",
+        "Salut !", "Salut Trix, comment tu vas aujourd'hui ?", "Raconte-moi une blague.", "Je m'ennuie un peu.", "Il fait beau ici.", "Merci beaucoup.", "Tu es drôle.",
         "Je suis fatigué ce soir.", "Le combat était dur.", "J'aime bien ce vaisseau.", "On va à Lorville.", "N'allume pas les feux.", "Je ne veux pas passer en mode combat.",
         "C'est quoi le mode scan ?", "Mon train est cassé.", "Bonne nuit.", "Les feux de la ville sont beaux.",
     ] {
@@ -414,4 +414,224 @@ fn ce_que_le_jeu_coupe_n_est_pas_une_panne() {
     assert_eq!(at(1000, true, true), ["Propulseurs", "Refroidissement"]);
     assert_eq!(at(5000, false, false), ["Propulseurs", "Refroidissement"]);
     assert_eq!(at(9500, false, false), ["Armes", "Propulseurs", "Boucliers", "Refroidissement"]);
+}
+
+#[test]
+fn le_journal_technique_ne_note_que_les_changements() {
+    let mut view = copilot_core::view::View { session: "game", ship: Some(copilot_core::view::Ship { flight_mode: "SCM", hull: Some(0.5), ..Default::default() }), ..Default::default() };
+    let mut trail = copilot_core::trace::Trail::default();
+    assert!(trail.step("connected", &view).unwrap().contains("mode de vol : SCM"));
+    assert_eq!(trail.step("connected", &view), None);
+    view.ship.as_mut().unwrap().flight_mode = "NAV";
+    assert_eq!(trail.step("connected", &view).unwrap(), "mode de vol : NAV");
+    assert_eq!(trail.step("offline", &view).unwrap(), "connexion : offline");
+    assert!(copilot_core::trace::numbers(&view).starts_with("coque 50 %"));
+}
+
+/// Ce que Whisper a vraiment écrit pour « Trix, éteins les moteurs » et « Trix, sors le train ».
+#[test]
+fn son_nom_est_reconnu_meme_mal_ecrit() {
+    use copilot_core::commands::spoken;
+    for (said, id) in [
+        ("Trix est en les moteurs.", "thrusters_off"), ("Trix est à les moteurs.", "thrusters_off"), ("Chris est en le moteur.", "thrusters_off"),
+        ("Tri, sort le train.", "gear_down"), ("Tris, sort le train.", "gear_down"), ("Trix, allume les feux.", "lights_on"), ("Nova, allume les feux.", "lights_on"),
+    ] {
+        assert_eq!(spoken(said).map(|c| c.id), Some(id), "{said}");
+    }
+    assert!(copilot_core::lingo::small_talk("Salut Tris, ça va ?", 0).is_some());
+}
+
+#[test]
+fn l_azimut_reste_entre_0_et_359() {
+    for (sent, shown) in [(0., Some(0)), (42.4, Some(42)), (359.7, Some(0)), (360., Some(0)), (-90., Some(270)), (f32::NAN, None)] {
+        let mut frame = Sim::new(0).frame(1);
+        frame.vehicle.as_mut().unwrap().state.as_mut().unwrap().flight.as_mut().unwrap().instruments.as_mut().unwrap().heading = sent;
+        assert_eq!(view::build(Some(&frame), None, &offered(), 0).ship.unwrap().heading, shown, "{sent}");
+    }
+}
+
+#[test]
+fn la_navigation_vient_du_jeu() {
+    let mut frame = Sim::new(0).frame(1);
+    let q = frame.vehicle.as_mut().unwrap().state.as_mut().unwrap().quantum_travel.as_mut().unwrap();
+    (q.spool_ratio, q.calibration_ratio) = (0.5, 1.2);
+    let v = view::build(Some(&frame), None, &offered(), 0);
+    let s = v.ship.unwrap();
+    assert_eq!((v.system.as_deref(), v.place.as_deref(), v.jurisdiction.as_deref()), (Some("Stanton"), Some("ArcCorp"), Some("UEE")));
+    assert_eq!((s.spool, s.calibration, s.quantum), (Some(0.5), Some(1.), "Prêt"));
+    frame.actor.as_mut().unwrap().state.as_mut().unwrap().location.as_mut().unwrap().jurisdiction = None;
+    assert_eq!(view::build(Some(&frame), None, &offered(), 0).jurisdiction, None);
+}
+
+mod commerce {
+    use copilot_core::trade::{self, ask, Ask, Here, Law, Load, Market, Side};
+    use serde_json::json;
+
+    const NOW: i64 = 1_800_000_000;
+
+    fn market() -> Market {
+        let mut m = Market::default();
+        let price = |good: &str, terminal: u32, sell: u32, stock: u8, days: i64| json!({"commodity_name": good, "id_terminal": terminal, "price_sell": sell, "price_buy": 0, "status_sell": stock, "status_buy": 0, "date_modified": NOW - days * 86_400});
+        m.set_prices(&json!({"status": "ok", "data": [
+            price("Savrilium", 1, 150_000, 1, 2), price("Savrilium", 2, 130_000, 1, 0), price("Savrilium", 3, 110_000, 5, 20), price("Savrilium", 4, 100_000, 1, 0),
+            price("Savrilium", 5, 900_000, 7, 0), price("Savrilium", 6, 800_000, 1, 200), price("Titanium", 2, 500, 1, 0), price("Copper", 2, 10, 1, 0), price("Copper (Ore)", 2, 90, 1, 0),
+        ]})).unwrap();
+        let place = |id: u32, name: &str, system: &str, orbit: u32, moon: Option<&str>, faction: Option<&str>| json!({"id": id, "is_available_live": 1, "displayname": name, "star_system_name": system, "planet_name": null, "moon_name": moon, "city_name": null, "id_orbit": orbit, "faction_name": faction});
+        m.set_terminals(&json!({"status": "ok", "data": [
+            place(1, "The Golden Riviera", "Pyro", 10, None, Some("Headhunters")), place(2, "Orison", "Stanton", 20, None, Some("United Empire of Earth")), place(3, "Levski", "Nyx", 30, None, Some("People's Alliance")),
+            place(4, "Area 18", "Stanton", 21, None, Some("United Empire of Earth")), place(5, "Plein", "Stanton", 21, None, None), place(6, "Vieux", "Stanton", 21, None, None),
+        ]})).unwrap();
+        m.add_distances(&json!({"status": "ok", "data": [
+            {"id_orbit_origin": 20, "id_orbit_destination": 21, "distance": "42", "orbit_origin_name": "Crusader", "orbit_destination_name": "ArcCorp", "star_system_origin_name": "Stanton", "star_system_destination_name": "Stanton"},
+            {"id_orbit_origin": 20, "id_orbit_destination": 10, "distance": "200", "orbit_origin_name": "Crusader", "orbit_destination_name": "Bloom", "star_system_origin_name": "Stanton", "star_system_destination_name": "Pyro"},
+        ]})).unwrap();
+        m
+    }
+
+    fn at(path: &[&str]) -> Here {
+        Here { path: path.iter().map(|p| p.to_string()).collect() }
+    }
+
+    #[test]
+    fn le_meilleur_prix_par_systeme_puis_le_plus_proche() {
+        let said = trade::answer(&market(), "Savrilium", Side::Sell, &Default::default(), &at(&["Stanton System", "ArcCorp", "Area18"]), NOW);
+        assert_eq!(said, "Savrilium, à la vente. Sur Stanton, le meilleur prix est à Orison : 130 000 le SCU. Sur Pyro, le meilleur prix est à The Golden Riviera : 150 000. \
+            Sur Nyx, le meilleur prix est à Levski : 110 000, mais bientôt plein, prix vu il y a 20 jours. Le plus proche de toi est Area 18 : 100 000. Va plutôt à Orison, tu gagneras 30 000 de plus par SCU.");
+        // En orbite de Crusader, Orison est déjà dans la liste.
+        assert!(trade::answer(&market(), "Savrilium", Side::Sell, &Default::default(), &at(&["Stanton", "Crusader"]), NOW).ends_with("Orison est tout près de toi."));
+        assert!(trade::answer(&market(), "Savrilium", Side::Sell, &Default::default(), &at(&["Stanton", "Crusader", "Orison"]), NOW).ends_with("Tu es déjà au bon endroit."));
+        assert!(trade::answer(&market(), "Savrilium", Side::Sell, &Default::default(), &at(&["Nyx System"]), NOW).ends_with("prix vu il y a 20 jours."));
+        assert!(trade::answer(&market(), "Savrilium", Side::Sell, &Default::default(), &at(&[]), NOW).ends_with("prix vu il y a 20 jours."));
+    }
+
+    #[test]
+    fn un_lieu_plein_ou_un_vieux_prix_ne_compte_pas() {
+        let offers = market().offers("Savrilium", Side::Sell, &at(&[]), NOW);
+        assert_eq!(offers.iter().map(|o| o.place.as_str()).collect::<Vec<_>>(), ["The Golden Riviera", "Orison", "Levski", "Area 18"]);
+        assert_eq!(offers[2].law, Law::Local);
+        // Le minerai n'est pas confondu avec le métal.
+        assert_eq!(market().offers("Copper", Side::Sell, &at(&[]), NOW)[0].price, 10.);
+    }
+
+    #[test]
+    fn toute_la_soute_au_meme_endroit() {
+        let hold = [Load { id: "Savrilium".into(), scu: 2 }, Load { id: "Titanium".into(), scu: 100 }];
+        let best = &market().whole(&hold, &at(&[]), NOW)[0];
+        assert_eq!((best.offer.place.as_str(), best.offer.price, best.takes), ("Orison", 310_000., 2));
+        assert!(trade::answer_hold(&market(), &hold, &Default::default(), &at(&["Stanton", "Crusader", "Orison"]), NOW).starts_with("Pour tout vendre au même endroit : Sur Stanton, le meilleur prix est à Orison : 310 000 au total"));
+        assert_eq!(trade::answer_hold(&market(), &[], &Default::default(), &at(&[]), NOW), trade::EMPTY_HOLD);
+    }
+
+    #[test]
+    fn la_question_est_comprise() {
+        let sell = |g| Some(Ask::Good(Side::Sell, g));
+        for (said, expected) in [
+            ("Trix, dis-moi où vendre mon Savrilium.", sell("Savrilium")), ("Où vendre du savrilium ?", sell("Savrilium")), ("Où vendre le Savrillium au mieux ?", sell("Savrilium")),
+            ("C'est quoi le prix de l'or ?", sell("Gold")), ("Où acheter du titane ?", Some(Ask::Good(Side::Buy, "Titanium"))), ("Où vendre des fournitures médicales ?", sell("Medical Supplies")),
+            ("Où vendre du carburant hydrogène ?", sell("Hydrogen Fuel")), ("Où vendre ma cargaison ?", Some(Ask::Hold)), ("Où vendre ce que je transporte ?", Some(Ask::Hold)),
+            ("Je transporte 40 SCU de titane.", Some(Ask::Carry("Titanium", Some(40)))), ("Je transporte du Savrilium.", Some(Ask::Carry("Savrilium", None))), ("Je ne transporte plus rien.", Some(Ask::Empty)),
+            ("Ajoute, pour le commerce, du Savrilium.", Some(Ask::Add("Savrilium", None))), ("Ajoute 20 SCU de titane.", Some(Ask::Add("Titanium", Some(20)))), ("Enlève le Savrilium.", Some(Ask::Drop("Savrilium"))),
+            ("Retire mon casque.", None), ("Enlève le casque.", None), ("Retire le train.", None), ("Ajoute un souvenir.", Some(Ask::Add("Souvenirs", None))),
+            ("Ouvendre mon art.", sell("Gold")), ("Ou vendre du styloan.", sell("Stileron")), ("Ou vendre du cantonium.", sell("Quantainium")),
+            // Ce qui n'est pas du commerce reste à sa place.
+            ("Où acheter un casque ?", None), ("Largue la cargaison.", None), ("Comment faire pour vendre mon vaisseau ?", None), ("Il me reste combien d'hydrogène ?", None), ("Éteins les moteurs.", None), ("J'ai faim.", None),
+        ] {
+            assert_eq!(ask(said), expected, "{said}");
+        }
+    }
+
+    #[test]
+    fn windows_ecrit_les_nombres_en_lettres() {
+        for (said, scu) in [("ajoute vingt S C U de titane", 20), ("Trix ajoute dans la soute cent vingt-cinq caisses de titane", 125), ("je transporte quatre-vingt-seize S C U de titane", 96), ("mets soixante et onze unités de titane dans la soute", 71), ("ajoute deux cent S C U de titane", 200), ("ajoute mille S C U de titane", 1000), ("Trix ajoute quinze S C U de titane dans la soute s'il te plaît", 15)] {
+            assert!(matches!(ask(said), Some(Ask::Add("Titanium", Some(n)) | Ask::Carry("Titanium", Some(n))) if n == scu), "{said} : {:?}", ask(said));
+        }
+        for (said, expected) in [("ajoute dans la soute du Savrilium", Ask::Add("Savrilium", None)), ("ajoute du Savrilium dans la soute", Ask::Add("Savrilium", None)), ("retire de la soute le Savrilium", Ask::Drop("Savrilium")), ("combien vaut le Savrilium", Ask::Good(Side::Sell, "Savrilium")), ("où est-ce que je peux acheter du titane", Ask::Good(Side::Buy, "Titanium")), ("ma soute est vide", Ask::Empty)] {
+            assert_eq!(ask(said), Some(expected), "{said}");
+        }
+    }
+
+    #[test]
+    fn chaque_marchandise_a_guetter_est_comprise() {
+        for (name, french) in trade::GOODS {
+            let said = french.first().unwrap_or(name);
+            assert_eq!(ask(&format!("ajoute du {said}")), Some(Ask::Add(name, None)), "{said}");
+        }
+        assert!(trade::grammar().contains("<item>Savrilium</item>"));
+    }
+
+    /// Les phrases du test du 23/12, telles que Whisper les a écrites.
+    #[test]
+    fn les_phrases_du_vrai_test() {
+        for (said, expected) in [
+            ("Trix ajoute 15 beryllium dans la soute.", Ask::Add("Beryl", Some(15))), ("Ajoute aussi quinze gold.", Ask::Add("Gold", Some(15))), ("Ajoute aussi d'HCU d'aluminium.", Ask::Add("Aluminum", Some(10))),
+            ("Trix ajoute 15 SCU de safrilium dans la soute, s'il te plaît.", Ask::Add("Savrilium", Some(15))), ("Où est-ce que je vends l'or le plus cher ?", Ask::Good(Side::Sell, "Gold")),
+            ("Je ne te demande pas si l'attaque est possible ou pas. Je te demande si ou je peux vendre mon Savrilium dans Stanton.", Ask::Good(Side::Sell, "Savrilium")),
+        ] {
+            assert_eq!(ask(said), Some(expected), "{said}");
+        }
+        let before = Ask::Good(Side::Sell, "Savrilium");
+        let said = "Ok, donc Stanton en sécurité ou est-ce que c'est...";
+        assert_eq!(trade::next(before.clone(), said), Some(before.clone()));
+        let reply = trade::answer(&market(), "Savrilium", Side::Sell, &trade::wanted(said), &at(&["Stanton", "ArcCorp"]), NOW);
+        assert_eq!(reply, "Savrilium, à la vente en zone sécurisée. Sur Stanton, le meilleur prix est à Orison : 130 000 le SCU. Le plus proche de toi est Area 18 : 100 000. Va plutôt à Orison, tu gagneras 30 000 de plus par SCU.");
+        // Rien dans ce système : elle le dit, et donne le reste.
+        assert!(trade::answer(&market(), "Titanium", Side::Sell, &trade::wanted("et dans Pyro ?"), &at(&[]), NOW).starts_with("Titane : aucun lieu où en vendre dans Pyro. Sur Stanton, le meilleur prix est à Orison"));
+        assert!(!trade::answer(&market(), "Savrilium", Side::Sell, &trade::wanted("pas dans Pyro"), &at(&[]), NOW).contains("Riviera"));
+        assert_eq!(trade::answer(&market(), "Savrilium", Side::Sell, &trade::wanted("et le plus proche ?"), &at(&["Stanton", "ArcCorp", "Area18"]), NOW), "Savrilium, à la vente. Le plus proche est Area 18 : 100 000 le SCU, sur Stanton.");
+        // « Sur Stanton, où est-ce que je vends ? » : la marchandise d'avant, sinon la soute. Mais pas un vaisseau.
+        assert_eq!(ask("Trix, sur Stanton, où est-ce que je vends ?"), Some(Ask::Hold));
+        assert_eq!(trade::next(before.clone(), "Trix, sur Stanton, où est-ce que je vends ?"), Some(before.clone()));
+        assert_eq!(ask("Où est-ce que je vends mon vaisseau ?"), None);
+        // Une vraie question de sécurité reste une question de sécurité.
+        for other in ["Pyro, c'est sécurisé ?", "On est en zone sécurisée ?", "Sors le train.", "Merci."] {
+            assert_eq!(trade::next(before.clone(), other), None, "{other}");
+        }
+        // Trix demande la quantité, le joueur répond.
+        for (said, n) in [("quinze", Some(15)), ("15 SCU.", Some(15)), ("Cent vingt", Some(120)), ("sors le train", None), ("merci", None)] {
+            assert_eq!(trade::next(Ask::Add("Gold", None), said), n.map(|n| Ask::Carry("Gold", Some(n))), "{said}");
+        }
+        assert_eq!(trade::merge(Some(Ask::Add("Gold", None)), Some(Ask::Add("Gold", Some(15)))), Some(Ask::Add("Gold", Some(15))));
+    }
+
+    /// L'essai de 13 h 35 : un nom mal entendu, redit seul, et des marchandises qu'on ne peut pas acheter.
+    #[test]
+    fn un_nom_mal_entendu_peut_etre_redit() {
+        for (said, name) in [("Ok, où est-ce que je peux acheter de la huido ?", "WiDoW"), ("Où est-ce que je peux trouver la Wido ?", "WiDoW"), ("Ok, où est-ce que je peux acheter le moins cher, le... Slama.", "SLAM"), ("Où est-ce que je peux trouver du néon le moins cher ?", "Neon")] {
+            assert_eq!(ask(said), Some(Ask::Good(Side::Buy, name)), "{said}");
+        }
+        assert_eq!(trade::unnamed("Où est-ce que je peux acheter du blurp ?"), Some(Side::Buy));
+        assert_eq!(trade::unnamed("Sors le train."), None);
+        assert_eq!(trade::named("Widow.", Side::Buy), Some(Ask::Good(Side::Buy, "WiDoW")));
+        for other in ["Sors le train.", "Merci.", "Éteins les feux.", "Oui."] {
+            assert_eq!(trade::named(other, Side::Buy), None, "{other}");
+        }
+        assert_eq!(trade::answer(&market(), "Savrilium", Side::Buy, &Default::default(), &at(&[]), NOW), "Savrilium : aucun comptoir n'en vend. Tu peux seulement en revendre.");
+    }
+
+    #[test]
+    fn un_autre_systeme_n_est_jamais_le_plus_proche() {
+        let mut m = market();
+        // UEX donne un trajet plus court vers Pyro que vers la planète voisine.
+        m.add_distances(&json!({"status": "ok", "data": [{"id_orbit_origin": 21, "id_orbit_destination": 10, "distance": "38"}, {"id_orbit_origin": 10, "id_orbit_destination": 21, "distance": "38"}]})).unwrap();
+        let near = m.offers("Savrilium", Side::Sell, &at(&["Stanton", "ArcCorp"]), NOW).into_iter().filter(|o| o.place != "Area 18").min_by(|a, b| a.far.unwrap_or(1e9).total_cmp(&b.far.unwrap_or(1e9))).unwrap();
+        assert_eq!(near.place, "Orison");
+    }
+
+    #[test]
+    fn dans_quel_systeme_on_est() {
+        let v = copilot_core::view::View { system: Some("Stanton System".into()), place: Some("ArcCorp".into()), ..Default::default() };
+        assert_eq!(copilot_core::commands::spoken("Dans quel système on est ?").map(|c| c.id), Some("ask_place"));
+        assert_eq!(copilot_core::commands::answer(copilot_core::commands::Info::Place, &v), "Tu es à ArcCorp, dans le système Stanton.");
+    }
+
+    #[test]
+    fn securise_ou_non() {
+        assert_eq!(trade::law_here(Some("Stanton"), Some("Crusader Industries")), Law::Safe);
+        assert_eq!(trade::law_here(Some("Nyx System"), None), Law::None);
+        assert_eq!(trade::law_here(Some("Pyro"), Some("Rough & Ready")), Law::Local);
+        assert_eq!(trade::law_here(None, None), Law::Unknown);
+        let v = copilot_core::view::View::default();
+        assert!(trade::safety("Pyro, c'est sécurisé ?", &v).unwrap().contains("n'est pas sécurisé"));
+        assert_eq!(trade::safety("Sors le train.", &v), None);
+    }
 }

@@ -1,4 +1,4 @@
-//! Ce que Nova comprend à l'oral, y compris ce qui n'a pas de bouton à l'écran.
+//! Ce que Trix comprend à l'oral, y compris ce qui n'a pas de bouton à l'écran.
 
 use crate::{lingo::{self, Meaning}, view::View};
 
@@ -37,7 +37,7 @@ const fn c(id: &'static str, reply: &'static str, phrases: &'static [&'static st
 use Kind::{Act, Ask, Press, Risky};
 
 pub const COMMANDS: &[Command] = &[
-    c("wake", "Oui ?", &["Nova"], Kind::Wake),
+    c("wake", "Oui ?", &["Trix", "Nova"], Kind::Wake),
     c("confirm", "", &["confirme", "je confirme", "oui confirme", "oui"], Kind::Confirm),
     c("cancel", "C'est annulé.", &["annule", "laisse tomber", "non annule", "non"], Kind::Cancel),
     // Vol
@@ -127,7 +127,7 @@ pub const COMMANDS: &[Command] = &[
     c("ask_decoys", "", &["combien de leurres", "il reste combien de leurres", "combien il reste de leurres"], Ask(Info::Decoys)),
     c("ask_fuel", "", &["niveau de carburant", "combien de carburant", "il reste combien de carburant", "état du carburant"], Ask(Info::Fuel)),
     c("ask_speed", "", &["quelle est la vitesse", "à quelle vitesse on va", "vitesse actuelle"], Ask(Info::Speed)),
-    c("ask_place", "", &["où est-ce qu'on est", "où suis-je", "où on est"], Ask(Info::Place)),
+    c("ask_place", "", &["où est-ce qu'on est", "où suis-je", "où on est", "dans quel système on est", "quel système on est", "on est dans quel système"], Ask(Info::Place)),
     c("ask_contract", "", &["où en est le contrat", "où en est mon contrat", "quel est mon contrat", "quel est l'objectif", "état du contrat", "combien de temps il reste"], Ask(Info::Contract)),
     c("ask_health", "", &["comment je vais", "quelle est ma santé", "état de santé"], Ask(Info::Health)),
     c("ask_oxygen", "", &["combien d'oxygène", "niveau d'oxygène", "il me reste combien d'oxygène"], Ask(Info::Oxygen)),
@@ -146,7 +146,7 @@ pub const SEVERAL: &str = "Un seul ordre à la fois, s'il te plaît. Je n'ai rie
 /// L'IA a prétendu agir : sa réponse est remplacée par la vérité.
 pub const ONLY_TALK: &str = "Là, je ne fais que parler : je n'ai rien envoyé au jeu. Redis-moi l'ordre simplement, comme « coupe les moteurs ».";
 pub const NO_AMMO: &str = "Le jeu ne me donne pas les munitions ni les missiles restants.";
-pub const NO_SHOP: &str = "Je ne sais pas. Le jeu ne me donne ni les boutiques, ni les prix.";
+pub const NO_SHOP: &str = "Je ne reconnais pas cette marchandise. Redis juste son nom. Pour les objets des boutiques, je n'ai pas les prix.";
 pub const JUMPING: &str = "Le voyage quantum est déjà en cours.";
 pub const NO_JUMP: &str = "Aucun voyage quantum n'est en cours, alors je n'ai rien envoyé.";
 pub const NOT_CONNECTED: &str = "Connecte-moi d'abord au jeu.";
@@ -237,7 +237,17 @@ pub fn answer(info: Info, v: &View) -> String {
             _ => unknown(),
         }),
         Info::Speed => ship.map_or_else(aboard, |s| s.speed.map_or_else(unknown, |x| format!("{} mètres par seconde.", x.round()))),
-        Info::Place => v.place.as_ref().map_or_else(unknown, |p| format!("Tu es à {p}.")),
+        Info::Place => {
+            // Le jeu dit « Stanton System », et répète le système quand on est loin de tout.
+            let system = v.system.as_deref().map(|s| s.replace(" System", "").replace("Système ", ""));
+            let place = v.place.as_deref().filter(|p| system.as_deref().is_none_or(|s| !p.starts_with(s)));
+            match (place, system) {
+                (Some(p), Some(s)) => format!("Tu es à {p}, dans le système {s}."),
+                (Some(p), None) => format!("Tu es à {p}."),
+                (None, Some(s)) => format!("Tu es dans le système {s}."),
+                (None, None) => unknown(),
+            }
+        }
         Info::Contract => v.contract.as_ref().map_or_else(
             || "Tu ne suis aucun contrat.".into(),
             |c| {
@@ -299,11 +309,11 @@ pub fn plain(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ").replace("s c m", "scm").replace("a t c", "atc").replace("ve tol", "vtol")
 }
 
-const BEFORE: [&str; 28] = [
-    "nova", "ok", "bon", "alors", "euh", "allez", "vas y", "et", "me", "nous", "il faut", "faut", "il faudrait", "je veux bien que tu", "s il te plait", "est ce que tu peux", "est ce que tu pourrais",
+const BEFORE: [&str; 29] = [
+    "trix", "nova", "ok", "bon", "alors", "euh", "allez", "vas y", "et", "me", "nous", "il faut", "faut", "il faudrait", "je veux bien que tu", "s il te plait", "est ce que tu peux", "est ce que tu pourrais",
     "tu peux", "tu pourrais", "peux tu", "pourrais tu", "je veux que tu", "j aimerais que tu", "je voudrais que tu", "je veux", "je voudrais", "j aimerais", "maintenant",
 ];
-const AFTER: [&str; 5] = ["nova", "s il te plait", "merci", "maintenant", "stp"];
+const AFTER: [&str; 6] = ["trix", "nova", "s il te plait", "merci", "maintenant", "stp"];
 
 /// La commande dite dans une phrase écrite. Seules les politesses autour sont acceptées :
 /// « tu crois que je dois sortir le train ? » reste une question.
@@ -317,7 +327,7 @@ pub fn spoken(text: &str) -> Option<&'static Command> {
     })
 }
 
-/// Un ordre reconnu à un mot près. « Sûr » si le mot est presque juste, sinon Nova demande.
+/// Un ordre reconnu à un mot près. « Sûr » si le mot est presque juste, sinon Trix demande.
 pub enum Near {
     Sure(&'static Command),
     Maybe(&'static Command),
@@ -359,7 +369,7 @@ pub fn near(text: &str) -> Option<Near> {
     }
 }
 
-/// Des mots collés ou déformés, comme « Mutscan » pour « mode scan » : Nova demande toujours avant d'agir.
+/// Des mots collés ou déformés, comme « Mutscan » pour « mode scan » : Trix demande toujours avant d'agir.
 fn sounds_like(text: &str) -> Option<Near> {
     let mut all: Vec<(f32, &'static Command)> = COMMANDS
         .iter()
@@ -397,7 +407,7 @@ pub fn resembles(text: &str, command: &Command) -> f32 {
 }
 
 /// La phrase à peu près comme on l'entend, sans espaces.
-fn sound(text: &str) -> String {
+pub(crate) fn sound(text: &str) -> String {
     let mut out: String = text.split(' ').map(|w| w.trim_end_matches(['e', 's', 't', 'z'])).collect();
     for (written, heard) in [("eau", "o"), ("au", "o"), ("ai", "e"), ("ei", "e"), ("ph", "f"), ("qu", "k"), ("c", "k")] {
         out = out.replace(written, heard);
@@ -446,7 +456,7 @@ fn likeness(said: &[String], known: &[String]) -> f32 {
     score
 }
 
-fn distance(a: &str, b: &str) -> usize {
+pub(crate) fn distance(a: &str, b: &str) -> usize {
     let b: Vec<char> = b.chars().collect();
     let mut row: Vec<usize> = (0..=b.len()).collect();
     for (i, x) in a.chars().enumerate() {
@@ -528,7 +538,7 @@ pub fn to_remember(text: &str) -> Option<String> {
     (!kept.is_empty()).then(|| kept.to_owned())
 }
 
-/// Vrai si le joueur donne un ordre que Nova n'a pas reconnu. L'IA ne doit pas y répondre :
+/// Vrai si le joueur donne un ordre que Trix n'a pas reconnu. L'IA ne doit pas y répondre :
 /// elle pourrait dire que c'est fait alors que rien n'est parti.
 pub fn unknown_order(text: &str) -> bool {
     std::iter::once(text).chain(parts(text)).any(|part| {

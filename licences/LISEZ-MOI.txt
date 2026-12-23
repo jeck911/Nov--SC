@@ -1,24 +1,24 @@
-Nova, copilote non officiel pour Star Citizen. Gratuit, usage non commercial.
+Trix, copilote non officiel pour Star Citizen. Gratuit, usage non commercial.
 
 This project is unofficial and independent. It is neither endorsed nor supported
 by Roberts Space Industries or Cloud Imperium Games.
 
 Aide et vie privée : https://discord.gg/9xQUyYUkmh
 
-Ce que Nova utilise :
+Ce que Trix utilise :
 - SDK Star Citizen de CIG : dossier « sdk » ici.
 - Pocket TTS de Kyutai (voix ; programme MIT, modèle français CC BY 4.0) :
-  dossier « moteurs/voix ». Les trois voix de Nova sont inventées, créées avec
+  dossier « moteurs/voix ». Les trois voix de Trix sont inventées, créées avec
   Qwen3-TTS (Apache 2.0).
 - Estelle et Théo : voix publiées par Kyutai, domaine public (CC0).
   https://huggingface.co/kyutai/tts-voices
 - Camille, Louise, Juliette, Manon, Marc, Antoine et Julien : lectures du jeu de
-  données CML-TTS, transformées en voix pour Nova. Licence CC BY 4.0.
+  données CML-TTS, transformées en voix pour Trix. Licence CC BY 4.0.
   https://huggingface.co/datasets/ylacombe/cml-tts
   https://creativecommons.org/licenses/by/4.0/
-  Ces prénoms sont inventés. Ces personnes n'approuvent pas Nova.
+  Ces prénoms sont inventés. Ces personnes n'approuvent pas Trix.
 - Qwen3 4B (IA, Apache 2.0) et llama.cpp (MIT) : dossier « moteurs/ia ».
 - Whisper et whisper.cpp (écoute, MIT) : dossier « moteurs/ecoute ».
 - Bibliothèques Rust : « Bibliotheques Rust.txt ».
 
-Images de Nova générées avec ChatGPT.
+Images de Trix générées avec ChatGPT.

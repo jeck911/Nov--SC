@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width">
-<title>Nova</title>
+<title>Trix</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -11,7 +11,8 @@
   <header>
     <div class="left">
       <button id="link" type="button"><i id="dot"></i><span id="link-text">Connexion</span></button>
-      <div class="views" role="group" aria-label="Vue"><button type="button" data-tab="auto">Auto</button><button type="button" data-tab="ship">Vaisseau</button><button type="button" data-tab="foot">À pied</button></div>
+      <div class="views" role="group" aria-label="Vue"><button type="button" data-tab="auto">Auto</button><button type="button" data-tab="ship">Vaisseau</button><button type="button" data-tab="foot">À pied</button><button type="button" data-tab="trade">Commerce</button></div>
+      <button id="health" type="button" title="Ce qui marche, ce qui ne répond pas"><i class="lamp"></i>État</button>
     </div>
     <b id="hour"></b>
     <div class="tools">
@@ -23,7 +24,7 @@
 
   <div id="news" role="status" hidden><span id="news-text"></span><button type="button" class="go" id="news-go">Installer et redémarrer</button><button type="button" id="news-later">Plus tard</button></div>
   <main>
-    <div class="side" id="left"><section class="panel" id="p-short"><h2>Raccourcis</h2><div id="buttons"></div></section></div>
+    <div class="side" id="left"><section class="panel" id="p-short"><h2>Raccourcis</h2><div id="buttons"></div></section><section class="panel" id="p-nav"><h2>Navigation <span id="nav-state"></span></h2><div class="rows" id="nav-where"></div><div class="bars" id="nav-bars"></div></section></div>
     <section class="panel" id="picture">
       <div id="zone" role="status" aria-live="off"><p id="zone-main"></p><div id="zone-trip" hidden><span id="trip-to"></span><div><strong id="trip-time"></strong><strong id="trip-far"></strong></div></div><ul id="zone-more"></ul></div>
     <svg id="ship-art" class="holo" viewBox="40 10 560 470" role="img" aria-label="Boucliers autour du vaisseau">
@@ -59,12 +60,13 @@
       <g class="joints"><circle cx="250" cy="112" r="4.2"/><circle cx="308" cy="138" r="4.2"/><circle cx="192" cy="138" r="4.2"/><circle cx="329" cy="222" r="4.2"/><circle cx="171" cy="222" r="4.2"/><circle cx="340" cy="272" r="4.2"/><circle cx="160" cy="272" r="4.2"/><circle cx="274" cy="284" r="4.2"/><circle cx="226" cy="284" r="4.2"/><circle cx="279" cy="366" r="4.2"/><circle cx="221" cy="366" r="4.2"/><circle cx="275" cy="460" r="4.2"/><circle cx="225" cy="460" r="4.2"/></g>
     </svg></div><div class="dials" id="dials-r"></div></div>
       <div id="vitals"></div>
+      <div id="self" aria-label="Ton personnage"></div>
       <i id="sweep" aria-hidden="true"></i>
-      <h1 id="title">Nova</h1><p id="subtitle"></p>
+      <h1 id="title">Trix</h1><p id="subtitle"></p>
     </section>
     <div class="side" id="right">
-      <section class="panel" id="p-flight"><h2>Vol</h2><div class="facts" id="facts"></div><div class="bars" id="tanks"></div></section>
-      <section class="panel" id="p-ship"><h2>Vaisseau</h2><div class="row"><span class="dim">Portes</span><strong id="doors"></strong></div><div class="row"><span class="dim">Systèmes</span><strong id="systems"></strong></div><div class="row"><span class="dim">Pannes</span><strong id="faults"></strong></div><div class="row" id="assists-row"><span class="dim">Aides coupées</span><strong id="assists"></strong></div></section>
+      <section class="panel" id="p-flight"><h2>Vol <span id="flight-mode"></span></h2><div class="facts" id="facts"></div><div class="bars" id="tanks"></div></section>
+      <section class="panel" id="p-ship"><h2>Vaisseau</h2><div class="row"><span class="dim">Portes</span><strong id="doors"></strong></div><div id="lamps"></div><div class="row" id="assists-row"><span class="dim">Aides coupées</span><strong id="assists"></strong></div></section>
       <section class="panel" id="p-arms"><h2>Armement <span id="group"></span></h2><p class="dim" id="arms-rest" hidden></p><div class="rows" id="arms"></div><div class="rows" id="fight"></div></section>
       <section class="panel" id="p-outside"><h2>Dehors</h2><p id="air"></p><div class="rows" id="outside"></div></section>
       <section class="panel" id="contract">
@@ -77,24 +79,49 @@
     </div>
   </main>
 
+  <div id="trade">
+    <section class="panel" id="p-hold"><h2>Ta soute</h2>
+      <p class="dim">Le jeu ne dit pas ce que tu transportes. Ajoute-le ici, ou dis « je transporte 40 SCU de titane ».</p>
+      <form id="hold-form"><select id="hold-good" aria-label="Marchandise"></select><input id="hold-scu" type="number" min="1" max="1000000" placeholder="SCU" aria-label="Quantité en SCU"><button type="submit" class="go" id="hold-go">Ajouter</button></form>
+      <ul id="hold"></ul>
+    </section>
+    <section class="panel" id="p-offers"><h2><span id="offers-title">Où vendre</span> <span>Prix : UEX, relevés par des joueurs</span></h2>
+      <p id="offers-note" class="dim"></p>
+      <table id="offers"><thead><tr><th></th><th>Lieu</th><th>Sécurité</th><th class="n unit">Le SCU</th><th class="n">Total</th><th>À savoir</th></tr></thead><tbody></tbody></table>
+    </section>
+  </div>
+
   <section class="panel" id="nova">
     <img id="pose" src="nova/normal.png" alt="" width="609" height="520">
     <div><p id="says" aria-live="polite"></p><p id="heard"></p></div>
-    <div id="sound"><button type="button" id="mute" aria-pressed="false" aria-label="Couper la voix de Nova" title="Couper la voix de Nova"><svg viewBox="0 0 24 24"><path d="M4 10v4h4l5 4V6L8 10z"/><path class="on" d="M16 9a4 4 0 0 1 0 6M18.500 6a8 8 0 0 1 0 12"/><path class="off" d="M17 9.500l5 5M22 9.500l-5 5"/></svg></button><input id="volume" type="range" min="0" max="100" step="5" aria-label="Volume de la voix de Nova"></div>
-    <button id="mic" type="button" aria-pressed="false"><span class="wave" aria-hidden="true"></span><span><b id="mic-text">Maintiens pour parler</b><small id="mic-hint"></small></span><span class="wave" aria-hidden="true"></span></button>
+    <div id="sound"><button type="button" id="mute" aria-pressed="false" aria-label="Couper la voix de Trix" title="Couper la voix de Trix"><svg viewBox="0 0 24 24"><path d="M4 10v4h4l5 4V6L8 10z"/><path class="on" d="M16 9a4 4 0 0 1 0 6M18.500 6a8 8 0 0 1 0 12"/><path class="off" d="M17 9.500l5 5M22 9.500l-5 5"/></svg></button><input id="volume" type="range" min="0" max="100" step="5" aria-label="Volume de la voix de Trix"></div>
+    <button id="mic" type="button" aria-pressed="false"><span><b id="mic-text">Maintiens pour parler</b><small id="mic-hint"></small></span><span class="wave" aria-hidden="true"></span></button>
     <div id="credit"><p id="marks" lang="en">Star Citizen®, Roberts Space Industries® and Cloud Imperium® are registered trademarks of Cloud Imperium Rights LLC</p><img id="community" src="logos/communaute.png" alt="Star Citizen, Made by the Community" width="72" height="72"></div>
   </section>
 </div>
 
+<dialog id="services" aria-labelledby="services-title">
+  <h2 id="services-title">Ce qui marche</h2>
+  <ul id="services-list"></ul>
+  <p class="dim">« Vérifier » interroge UEX et GitHub, sans rien leur dire de ta partie.</p>
+  <div class="actions"><button type="button" class="main" id="services-check">Vérifier maintenant</button><button type="button" id="services-close">Fermer</button></div>
+</dialog>
+
 <dialog id="setup" aria-labelledby="setup-title">
   <form id="setup-form">
-    <h2 id="setup-title">Connexion au jeu</h2>
-    <ol>
-      <li>Dans Star Citizen, ouvre Options, puis « Comms, FOIP, VR &amp; Head Tracking ».</li>
-      <li>Mets « Game Telemetry » et « Game Telemetry Actions » sur Yes.</li>
-      <li>Laisse « Local Services Access » sur Local Only.</li>
-      <li>Copie « Game Telemetry Passphrase » et colle-la ici.</li>
-    </ol>
+    <p class="step" id="setup-step" hidden>Dernière étape</p>
+    <h2 id="setup-title">On se connecte au jeu</h2>
+    <p><b>C'est quoi, la phrase secrète ?</b> Un mot de passe donné par Star Citizen. Il permet à Trix de lire l'état de ton vaisseau et d'exécuter tes ordres. Ce n'est pas le mot de passe de ton compte RSI : ne le donne jamais à Trix.</p>
+    <h3>1. Active la connexion dans le jeu</h3>
+    <ul>
+      <li>Lance Star Citizen, ouvre <b>Options</b>, puis <b>« Comms, FOIP, VR &amp; Head Tracking »</b>.</li>
+      <li>Mets <b>« Game Telemetry »</b> sur <b>Yes</b> : Trix peut lire les infos du vaisseau.</li>
+      <li>Mets <b>« Game Telemetry Actions »</b> sur <b>Yes</b> : Trix peut exécuter tes ordres.</li>
+      <li>Laisse <b>« Local Services Access »</b> sur <b>Local Only</b> : seul ton PC y a accès.</li>
+    </ul>
+    <h3>2. Copie la phrase</h3>
+    <p>Au même endroit, trouve <b>« Game Telemetry Passphrase »</b> et copie-la.</p>
+    <h3>3. Colle-la ici</h3>
     <label for="phrase">Phrase secrète du jeu</label>
     <input id="phrase" type="password" autocomplete="off" spellcheck="false" maxlength="200">
     <label class="check"><input id="remember" type="checkbox"> La retenir dans le coffre de Windows</label>
@@ -105,6 +132,13 @@
       <button type="button" id="forget">Oublier la phrase</button>
       <button type="button" id="close">Fermer</button>
     </div>
+    <details><summary>Ça ne marche pas ?</summary>
+      <ul>
+        <li><b>« Jeu introuvable » :</b> vérifie que le jeu est lancé et que « Game Telemetry » est sur Yes.</li>
+        <li><b>« Phrase refusée » :</b> copie-la à nouveau, en entier.</li>
+        <li><b>Trix voit le vaisseau, mais n'exécute rien :</b> mets « Game Telemetry Actions » sur Yes.</li>
+      </ul>
+    </details>
     <p class="dim legal">Les données du jeu restent sur ce PC. Projet non officiel et indépendant, ni approuvé ni pris en charge par Roberts Space Industries ou Cloud Imperium Games.</p>
   </form>
 </dialog>
@@ -115,25 +149,52 @@
   <p id="emote-note" role="status"></p>
   <div class="actions"><button type="button" id="emotes-close">Fermer</button></div>
 </dialog>
+<dialog id="welcome" aria-labelledby="w-title">
+  <p class="step" id="w-step"></p>
+  <h2 id="w-title" tabindex="-1"></h2>
+  <section data-step="0">
+    <img src="nova/contente.png" alt="" width="150">
+    <p>Je suis Trix, ta copilote. Je te pose trois questions, puis on se connecte au jeu. Tu pourras tout changer plus tard dans « Réglages ».</p>
+    <p class="dim" id="w-size"></p>
+  </section>
+  <section data-step="1">
+    <label class="card"><input type="radio" name="w-engine" value="nova"><span><b>Voix incluses</b> <em>conseillé</em><small>Gratuites. Tout reste sur ton PC, sans Internet.</small></span></label>
+    <label class="card"><input type="radio" name="w-engine" value="elevenlabs"><span><b>ElevenLabs</b> <em class="pay">payant</em><small>Des voix très naturelles, en ligne, avec ton propre compte. Clique pour savoir ce que c'est : rien n'est activé sans ton accord.</small></span></label>
+    <div id="w-local"><p class="dim" id="w-hint"></p><div id="w-voices"></div></div>
+    <div id="w-online"></div>
+  </section>
+  <section data-step="2">
+    <p>Choisis un bouton : clavier, souris, manette ou HOTAS. Tu le maintiens, tu parles, puis tu relâches. Le micro est fermé le reste du temps.</p>
+    <div id="w-binds"></div>
+  </section>
+  <section data-step="3">
+    <label class="card"><input type="radio" name="w-chat" value="" checked><span><b>Non, seulement les ordres</b> <em>conseillé pour commencer</em><small>« Sors le train », « allume les feux »… Rien de plus à télécharger.</small></span></label>
+    <label class="card"><input type="radio" name="w-chat" value="1"><span><b>Oui, je veux aussi discuter</b><small id="w-chat-size"></small></span></label>
+    <p class="dim">La discussion reste éteinte à chaque lancement : tu l'allumes avec le bouton « Discussion », en haut.</p>
+  </section>
+  <div id="w-load" hidden><progress id="w-bar" max="1" value="0" aria-label="Téléchargement"></progress><p class="dim" id="w-load-text"></p></div>
+  <p id="w-error" role="alert"></p>
+  <div class="actions"><button type="button" class="main" id="w-next"></button><button type="button" id="w-retry" hidden>Reprendre le téléchargement</button><button type="button" id="w-back">Retour</button></div>
+</dialog>
 <dialog id="models" aria-labelledby="models-title">
   <h2 id="models-title">Bienvenue à bord</h2>
-  <p class="dim"><span id="models-why">Nova doit télécharger sa voix, une seule fois. Ensuite, tout se passe sur ton PC, sans Internet.</span></p>
+  <p class="dim"><span id="models-why">Trix doit télécharger sa voix, une seule fois. Ensuite, tout se passe sur ton PC, sans Internet.</span></p>
   <progress id="models-bar" max="1" value="0" hidden aria-labelledby="models-title"></progress>
   <p id="models-text" aria-live="off"></p>
   <p id="models-error" role="alert"></p>
   <div class="actions"><button type="button" class="main" id="models-go">Télécharger</button><button type="button" id="models-later">Plus tard</button></div>
 </dialog>
 <dialog id="about" aria-labelledby="about-title">
-  <h2 id="about-title">À propos de Nova</h2>
-  <p>Un copilote gratuit pour Star Citizen. Images de Nova générées avec ChatGPT.</p>
+  <h2 id="about-title">À propos de Trix</h2>
+  <p>Un copilote gratuit pour Star Citizen. Images de Trix générées avec ChatGPT.</p>
   <p class="dim">Projet non officiel et indépendant, ni approuvé ni pris en charge par Roberts Space Industries ou Cloud Imperium Games.</p>
   <h3>Ta vie privée</h3>
   <ul class="dim">
     <li>Les données brutes du jeu et ta voix restent sur ton PC. Le son du micro n'est jamais enregistré.</li>
-    <li>Nova écrit sur ton PC, dans de simples fichiers texte, tes souvenirs, vos 50 derniers échanges et un journal de 1 000 lignes : ce qu'elle a entendu, compris et répondu, et les alertes. Tu peux les lire et les effacer dans Réglages.</li>
+    <li>Trix écrit sur ton PC, dans de simples fichiers texte, tes souvenirs, vos 50 derniers échanges et un journal de 1 000 lignes : ce qu'elle a entendu, compris et répondu, et les alertes. Tu peux les lire et les effacer dans Réglages.</li>
     <li>Le micro n'est ouvert que pendant que tu maintiens le bouton.</li>
     <li>Ta phrase secrète et ta clé ElevenLabs sont gardées dans le coffre de Windows, seulement si tu les enregistres.</li>
-    <li>Nova va sur Internet pour télécharger ses modèles une fois (Hugging Face), pour regarder à chaque démarrage si une mise à jour existe sur GitHub (elle ne s'installe que si tu cliques) et, si tu choisis ElevenLabs et que tu l'acceptes, pour lui envoyer les phrases que Nova doit dire (elles peuvent contenir des infos de ta partie, comme « Bouclier droit à 38 % »), avec ta clé et la voix choisie. Les données brutes du jeu, le son de ton micro et ta phrase secrète ne lui sont jamais envoyés, ni les fichiers de ta mémoire et de ton journal.</li>
+    <li>Trix va sur Internet pour télécharger ses modèles une fois (Hugging Face), pour regarder à chaque démarrage si une mise à jour existe sur GitHub (elle ne s'installe que si tu cliques), pour télécharger la liste des prix sur UEX quand tu demandes un prix ou ouvres l'onglet Commerce (UEX ne reçoit ni ta question, ni ta soute, ni ta position ; comme tout site, il voit ton adresse Internet) et, si tu choisis ElevenLabs et que tu l'acceptes, pour lui envoyer les phrases que Trix doit dire (elles peuvent contenir des infos de ta partie, comme « Bouclier droit à 38 % »), avec ta clé et la voix choisie. Les données brutes du jeu, le son de ton micro et ta phrase secrète ne lui sont jamais envoyés, ni les fichiers de ta mémoire et de ton journal.</li>
   </ul>
   <h3>Aide et questions</h3>
   <p class="dim">Pour un problème ou une question sur ta vie privée, écris sur le serveur Discord =SEPT= : discord.gg/9xQUyYUkmh</p>
@@ -147,42 +208,47 @@
   <h2 id="voice-title">Réglages</h2>
   <p class="dim">Maintiens le bouton, dis un ordre court comme « sors le train », puis relâche. Pour discuter librement, allume « Discussion » : elle demande 2,5 Go de mémoire libre et travaille sur le processeur, pas sur la carte graphique.</p>
   <h3>Boutons pour parler</h3>
-  <ul id="binds"></ul>
+  <div id="bind-box"><ul id="binds"></ul>
   <div class="actions"><button type="button" id="bind">Ajouter un bouton</button></div>
-  <p class="dim" id="bind-text" aria-live="polite"></p>
-  <label for="engine">Voix de Nova</label>
+  <p class="dim" id="bind-text" aria-live="polite"></p></div>
+  <label class="check"><input id="fine" type="checkbox"> Écoute fine des ordres</label>
+  <p class="dim" id="fine-text" role="status"></p>
+  <label for="engine">Voix de Trix</label>
   <select id="engine">
     <option value="off">Aucun, texte seulement</option>
-    <option value="nova">Nova (intégrée, sur ce PC)</option>
+    <option value="nova">Trix (intégrée, sur ce PC)</option>
     <option value="windows">Windows (sur ce PC)</option>
     <option value="voicebox">Voicebox (sur ce PC)</option>
     <option value="elevenlabs">ElevenLabs (en ligne)</option>
   </select>
-  <div id="key-box">
+  <div id="voice-set"><div id="key-box">
     <label for="key">Clé ElevenLabs</label>
     <div class="actions"><input id="key" type="password" autocomplete="off" spellcheck="false" maxlength="200"><button type="button" id="key-save">Enregistrer</button></div>
-    <p class="dim">Pour effacer la clé, enregistre un champ vide.</p>
+    <p class="dim">La clé se crée dans ton compte, sur elevenlabs.io. Pour l'effacer, enregistre un champ vide.</p>
+    <details><summary>C'est quoi, ElevenLabs ?</summary><p class="dim">Un moteur de voix en ligne, avec des voix très naturelles. C'est un service payant, par abonnement, avec des crédits (il existe un petit essai gratuit, limité). Il est indépendant de Trix et de CIG, et Trix ne touche rien.</p></details>
   </div>
   <div id="voice-box"><label for="voice-list">Voix</label><select id="voice-list"></select>
     <div class="actions"><button type="button" id="voice-test">Écouter cette voix</button></div>
-    <p class="dim" id="online-note">ElevenLabs reçoit les phrases que Nova dit, jamais les données brutes du jeu ni ton micro. Chaque phrase utilise tes crédits.</p></div>
+    <p class="dim" id="online-note">ElevenLabs reçoit les phrases que Trix dit, jamais les données brutes du jeu ni ton micro. Chaque phrase utilise tes crédits.</p></div>
+  <p id="voice-error" role="alert"></p></div>
   <label class="check"><input id="alerts" type="checkbox"> Lire les alertes urgentes à voix haute</label>
-  <p id="voice-error" role="alert"></p>
   <h3>Mémoire et journal</h3>
-  <p class="dim">Avec Discussion, dis « Retiens que… » : Nova garde jusqu'à 50 souvenirs et vos 50 derniers échanges. Le journal note ce qu'elle entend, comprend et répond. Tout reste sur ton PC.</p>
+  <p class="dim">Avec Discussion, dis « Retiens que… » : Trix garde jusqu'à 50 souvenirs et vos 50 derniers échanges. Le journal note ce qu'elle entend, comprend et répond. Tout reste sur ton PC.</p>
   <div class="actions"><button type="button" id="open-memoire">Ouvrir la mémoire</button><button type="button" class="wipe" id="wipe-memoire">Tout effacer</button></div>
   <div class="actions"><button type="button" id="open-journal">Ouvrir le journal</button><button type="button" class="wipe" id="wipe-journal">Effacer le journal</button></div>
+  <div class="actions" id="technical" hidden><button type="button" id="open-technique">Ouvrir le journal technique</button></div>
+  <p class="dim" id="technical-text" hidden>Pendant le développement, un journal technique note aussi l'état du vaisseau, les ordres envoyés, les temps et les erreurs. Il sert à trouver les problèmes. « Effacer le journal » efface les deux.</p>
   <p class="dim" id="keep-text" role="status"></p>
-  <div id="update"><button type="button" id="update-go">Chercher une mise à jour</button><p class="dim" id="update-text" aria-live="polite">Nova regarde sur GitHub à chaque démarrage. Rien ne s'installe sans ton clic.</p></div>
+  <div id="update"><button type="button" id="update-go">Chercher une mise à jour</button><p class="dim" id="update-text" aria-live="polite">Trix regarde sur GitHub à chaque démarrage. Rien ne s'installe sans ton clic.</p></div>
   <p class="dim" id="delay" hidden></p>
   <details><summary>Ce que tu peux dire</summary><p id="phrases" class="dim"></p></details>
-  <div class="actions"><button type="button" id="about-open">À propos</button><button type="button" class="main" id="voice-close">Fermer</button></div>
+  <div class="actions"><button type="button" id="about-open">À propos</button><button type="button" id="welcome-again">Revoir l'accueil</button><button type="button" class="main" id="voice-close">Fermer</button></div>
 </dialog>
 <dialog id="online" aria-labelledby="online-title">
   <h2 id="online-title">Avant d'activer ElevenLabs</h2>
-  <p>ElevenLabs est un service en ligne, indépendant de Nova et de CIG.</p>
+  <p><b>C'est quoi, ElevenLabs ?</b> Un moteur de voix en ligne, avec des voix très naturelles. <b>C'est un service payant</b> : il fonctionne par abonnement, avec des crédits (il existe un petit essai gratuit, limité). Il est indépendant de Trix et de CIG, et il te faut ton propre compte. Trix ne touche rien.</p>
   <ul>
-    <li><b>Ce qui est envoyé :</b> les phrases que Nova doit dire. Elles peuvent contenir des infos de ta partie, comme « Bouclier droit à 38 % ».</li>
+    <li><b>Ce qui est envoyé :</b> les phrases que Trix doit dire. Elles peuvent contenir des infos de ta partie, comme « Bouclier droit à 38 % ».</li>
     <li><b>Ce qui n'est jamais envoyé :</b> les données brutes du jeu, le son de ton micro, ta phrase secrète, ta mémoire et ton journal.</li>
     <li><b>Crédits :</b> chaque phrase utilise les crédits de ton compte ElevenLabs.</li>
   </ul>

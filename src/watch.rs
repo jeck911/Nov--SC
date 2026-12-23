@@ -1,4 +1,4 @@
-//! Avant d'annoncer un problème, Nova attend qu'il dure et regarde s'il s'explique.
+//! Avant d'annoncer un problème, Trix attend qu'il dure et regarde s'il s'explique.
 //! Des boucliers qui remontent après un changement de mode, par exemple, sont normaux.
 
 use std::collections::{HashMap, HashSet};

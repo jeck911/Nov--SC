@@ -16,6 +16,12 @@ pub struct View {
     pub place: Option<String>,
     /// Ce qui entoure ce lieu : « ArcCorp, Stanton ».
     pub region: String,
+    /// Le système stellaire, puis la loi qui s'applique là où tu es (vide : aucune).
+    pub system: Option<String>,
+    /// Du système au lieu précis.
+    pub path: Vec<String>,
+    pub law: crate::trade::Law,
+    pub jurisdiction: Option<String>,
     pub armistice: bool,
     pub crime_stat: u32,
     pub balance: Option<i64>,
@@ -66,9 +72,13 @@ pub struct Ship {
     pub flight_mode: &'static str,
     pub hydrogen: Option<f32>,
     pub quantum_fuel: Option<f32>,
+    /// Réserve de boost, de 0 à 1.
+    pub boost: Option<f32>,
     pub speed: Option<f32>,
     /// Hauteur au-dessus du sol si le jeu la donne, sinon l'altitude, en mètres.
     pub altitude: Option<f32>,
+    /// Azimut du nez du vaisseau, en degrés entiers de 0 à 359.
+    pub heading: Option<u16>,
     pub decoys: Option<u32>,
     pub noise: Option<u32>,
     /// Les armes du groupe actif. Le jeu dit seulement si chacune est prête : il ne donne ni les munitions ni les missiles restants.
@@ -88,9 +98,14 @@ pub struct Ship {
     pub doors_locked: Option<bool>,
     /// Allumé ou éteint : armes, moteurs, boucliers, refroidissement, capteurs, survie.
     pub systems: Option<[bool; 6]>,
+    /// Le courant général.
+    pub powered: Option<bool>,
     pub quantum: &'static str,
     pub destination: Option<String>,
     pub eta: Option<f32>,
+    /// Charge du moteur quantum et calibration vers la cible, de 0 à 1.
+    pub spool: Option<f32>,
+    pub calibration: Option<f32>,
     /// Mètres restants, seulement pendant le voyage.
     pub distance: Option<f64>,
     pub traveling: bool,
@@ -188,6 +203,11 @@ pub fn build(
         if let Some(l) = &s.location {
             view.armistice = l.armistice_zone;
             view.place = l.hierarchy.last().map(|n| n.display_name.clone());
+            view.system = l.hierarchy.first().map(|n| n.display_name.clone());
+            view.path = l.hierarchy.iter().map(|n| n.display_name.clone()).collect();
+            // « Ungoverned » est un nom de juridiction pour dire qu'il n'y en a pas.
+            view.jurisdiction = l.jurisdiction.as_ref().filter(|n| !format!("{} {}", n.id, n.display_name).to_lowercase().contains("ungovern")).map(|n| n.display_name.clone()).filter(|n| !n.is_empty());
+            view.law = crate::trade::law_here(view.system.as_deref(), view.jurisdiction.as_deref());
             view.region = l.hierarchy.iter().rev().skip(1).take(2).map(|n| n.display_name.as_str()).collect::<Vec<_>>().join(", ");
         }
     }
@@ -229,8 +249,10 @@ pub fn build(
             // Moteurs éteints, les cadrans tombent à zéro : ce n'est pas un réservoir vide.
             hydrogen: dials.map(|d| d.hydrogen_fuel).filter(|f| *f > 0. || engines),
             quantum_fuel: dials.and_then(|d| d.quantum_fuel).filter(|f| *f > 0. || engines),
+            boost: dials.and_then(|d| d.boost.as_ref()).map(|b| b.reserves).filter(|f| *f > 0. || engines),
             speed: dials.map(|d| d.speed),
             altitude: dials.and_then(altitude),
+            heading: dials.map(|d| d.heading).filter(|h| h.is_finite()).map(|h| h.round().rem_euclid(360.) as u16),
             decoys: frame.weapons.as_ref().and_then(|w| charges(w, CountermeasureType::Decoy)),
             noise: frame.weapons.as_ref().and_then(|w| charges(w, CountermeasureType::Noise)),
             weapons: frame.weapons.as_ref().map(arms).unwrap_or_default(),
@@ -260,6 +282,7 @@ pub fn build(
                 DoorLockState::Unlocked => Some(false),
                 DoorLockState::Unspecified => None,
             }),
+            powered: s.power.as_ref().map(|p| p.powerplants),
             systems: s.power.as_ref().map(|p| [p.weapons, p.engines, p.shield_generators, p.coolers, p.sensors, p.life_support]),
             landed: flight.and_then(|f| f.state.as_ref()).is_some_and(|x| x.is_landed),
             quantum: quantum.map_or("Aucun", |q| actions::quantum_label(q.state())),
@@ -267,6 +290,8 @@ pub fn build(
                 .and_then(|q| q.destination.as_ref())
                 .map(|d| d.display_name.clone()),
             eta: quantum.and_then(|q| q.eta_seconds),
+            spool: quantum.map(|q| q.spool_ratio.clamp(0., 1.)),
+            calibration: quantum.map(|q| q.calibration_ratio.clamp(0., 1.)),
             distance: quantum.and_then(|q| q.remaining_distance_m),
             traveling,
         });

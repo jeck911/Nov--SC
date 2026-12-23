@@ -1,5 +1,6 @@
 {
-  "productName": "Nova",
+  "productName": "Trix",
+  "mainBinaryName": "Trix",
   "bundle": {
     "active": true,
     "targets": [
@@ -30,7 +31,7 @@
       "sdk/TRADEMARKS.md": "licences/sdk/TRADEMARKS.md",
       "sdk/LICENSES/*": "licences/sdk/LICENSES/",
       "licences/*.txt": "licences/",
-      "installateur/conditions.txt": "licences/Conditions de Nova.txt"
+      "installateur/conditions.txt": "licences/Conditions de Trix.txt"
     },
     "windows": {
       "webviewInstallMode": {

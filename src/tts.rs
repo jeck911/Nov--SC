@@ -1,4 +1,4 @@
-//! La voix intégrée : Pocket TTS de Kyutai, en français, sur le processeur, avec les voix de Nova et neuf voix françaises.
+//! La voix intégrée : Pocket TTS de Kyutai, en français, sur le processeur, avec les voix de Trix et neuf voix françaises.
 
 use std::{
     fs,
@@ -11,7 +11,7 @@ use std::{
 use crate::motors;
 
 pub const VOICES: [(&str, &str); 12] = [
-    ("douce", "Nova douce"), ("vive", "Nova vive"), ("homme", "Nova homme"),
+    ("douce", "Trix douce"), ("vive", "Trix vive"), ("homme", "Trix homme"),
     ("femme-a", "Estelle, femme"), ("femme-c", "Camille, femme"), ("femme-d", "Louise, femme"), ("femme-e", "Juliette, femme"), ("femme-f", "Manon, femme"),
     ("homme-a", "Théo, homme"), ("homme-d", "Marc, homme"), ("homme-e", "Antoine, homme"), ("homme-f", "Julien, homme"),
 ];
@@ -162,7 +162,7 @@ fn prepare(part: &str) -> String {
         }
     }
     // Des mots du jeu que le modèle lit mal. L'écran, lui, garde le vrai nom.
-    for (word, sound) in [("mobiGlas", "mobi glace"), ("Area18", "Aréa 18"), ("CrimeStat", "craïme state")] {
+    for (word, sound) in [("mobiGlas", "mobi glace"), ("Area18", "Aréa 18"), ("CrimeStat", "craïme state"), ("SCU", "esse cé u")] {
         clean = clean.replace(word, sound);
     }
     // « 12 500 » se lit comme un seul nombre.
@@ -288,7 +288,7 @@ mod tests {
         let start = std::time::Instant::now();
         warm_up(None);
         println!("chargement {:?}", start.elapsed());
-        for (name, line) in [("court", "Je sors le train."), ("chiffres", "Bouclier droit à 38 %, il reste 12 500 mètres."), ("long", "Salut ! Moi, c'est Nova, ta copilote. Le train d'atterrissage est sorti, et on rentre à la station.")] {
+        for (name, line) in [("court", "Je sors le train."), ("chiffres", "Bouclier droit à 38 %, il reste 12 500 mètres."), ("long", "Salut ! Moi, c'est Trix, ta copilote. Le train d'atterrissage est sorti, et on rentre à la station.")] {
             let start = std::time::Instant::now();
             let wav = say("douce", line).unwrap();
             println!("{name} {:?}, {:.1} s de son", start.elapsed(), (wav.len() - 44) as f32 / 48000.0);

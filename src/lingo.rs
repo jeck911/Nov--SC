@@ -123,7 +123,7 @@ const TOPICS: &[Topic] = &[
 /// Le vaisseau entier : seulement si rien de plus précis n'est nommé.
 const SHIP: Topic = t(&["le vaisseau"], &[(&[On], "power_on"), (&[Launch, Prepare], "ready"), (&[Off], "power_off"), (&[Lock], "doors_lock"), (&[Unlock], "doors_unlock")]);
 
-/// Des sujets que Nova comprend, mais sans action connue.
+/// Des sujets que Trix comprend, mais sans action connue.
 const UNABLE: Topic = t(&[
     "leurres", "leurre", "decoy", "decoys", "flares", "flare", "contre-mesures", "brouillage", "noise", "chaff", "missiles", "missile", "torpilles", "torpille", "boost", "afterburner", "postcombustion",
     "frein spatial", "space brake", "vitesse de croisière", "cruise", "cible suivante", "cible précédente", "attaquant", "hostile", "hostiles", "ennemi", "ennemis", "allié", "alliés", "triangle de puissance", "pips",
@@ -132,15 +132,15 @@ const UNABLE: Topic = t(&[
 ], &[]);
 
 /// Ces mots n'ajoutent rien à l'ordre.
-const FILLER: &[&str] = &["mode", "tout", "tous", "toute", "toutes", "suite", "vite", "rapidement", "vaisseau", "donc", "la", "il", "te", "plaît", "merci", "maintenant", "bien", "nova", "système", "d'abord", "encore", "se", "me", "y", "et", "que", "un peu", "appel", "autorisation", "vers", "sur", "dans", "avec", "pour", "notre", "nos", "mon", "stp"];
+const FILLER: &[&str] = &["mode", "tout", "tous", "toute", "toutes", "suite", "vite", "rapidement", "vaisseau", "donc", "la", "il", "te", "plaît", "merci", "maintenant", "bien", "trix", "nova", "système", "d'abord", "encore", "se", "me", "y", "et", "que", "un peu", "appel", "autorisation", "vers", "sur", "dans", "avec", "pour", "notre", "nos", "mon", "stp"];
 
 #[derive(Clone, Copy)]
 pub enum Meaning {
     /// L'ordre est clair.
     Sure(&'static Command),
-    /// Il reste un ou deux mots inconnus : Nova demande.
+    /// Il reste un ou deux mots inconnus : Trix demande.
     Maybe(&'static Command),
-    /// Un sujet connu, mais Nova n'a pas cette action.
+    /// Un sujet connu, mais Trix n'a pas cette action.
     Unable,
     /// Deux ordres dans la même phrase.
     Several,
@@ -149,6 +149,18 @@ pub enum Meaning {
 /// Les mots que l'écoute écrit de travers.
 pub fn mend(text: &str) -> String {
     let mut text = format!(" {text} ");
+    // Son nom ouvre souvent la phrase, et il est court : on le reconnaît à peu près.
+    for name in ["tris", "tri", "trice", "trixe", "triks", "trics", "tricks", "trick", "chris", "twix"] {
+        for hello in ["", "salut ", "hey ", "bonjour ", "ok "] {
+            if let Some(rest) = text.strip_prefix(&format!(" {hello}{name} ")) {
+                text = format!(" {hello}trix {rest}");
+            }
+        }
+    }
+    // « Trix, éteins les moteurs » : collés, les deux mots donnent « Trix est en les moteurs ».
+    for (wrong, right) in [("est en les", "eteins les"), ("est en le", "eteins le"), ("est a les", "eteins les"), ("est a le", "eteins le"), ("est un des", "eteins les"), ("est un les", "eteins les")] {
+        text = text.replace(&format!(" trix {wrong} "), &format!(" trix {right} "));
+    }
     for (wrong, right) in [
         (" la tc ", " l atc "), (" l a tc ", " l atc "), (" ttc ", " atc "), (" a tc ", " atc "), (" at c ", " atc "), (" hâte c ", " atc "),
         (" le canton m est ", " le quantum est "), (" le quand tu m es ", " le quantum est "), (" le quand tu m est ", " le quantum est "), (" quand tu m ", " quantum "),
@@ -315,7 +327,7 @@ pub enum Question {
     State(Info),
     /// Le jeu n'envoie pas les munitions ni les missiles restants.
     Ammo,
-    /// Prix, boutiques, lieux de vente : Nova ne les connaît pas.
+    /// Boutiques et objets : Trix ne connaît que les marchandises (`trade.rs`).
     Shop,
 }
 
@@ -337,6 +349,9 @@ pub fn question(text: &str) -> Option<Question> {
     }
     if has(&["munition", "munitions", "obus", "balles", "missile", "missiles", "torpilles"]) && has(&["combien", "reste", "niveau", "etat", "encore", "assez", "avons", "ai", "a"]) {
         return Some(Question::Ammo);
+    }
+    if has(&["quel systeme", "quelle planete", "quel lieu", "quel endroit"]) && has(&["on est", "je suis", "suis je", "est on", "sommes"]) {
+        return Some(Question::State(Info::Place));
     }
     let mine = has(&["combien", "reste", "etat", "niveau", "ou en", "mon", "ma", "mes", "nos", "notre", "on a", "j ai", "quel est", "quelle est", "quel niveau", "comment va", "comment vont", "est ce que les", "est ce que le", "est ce que la", "sont", "est", "assez", "tiennent", "tient"]);
     if !mine {
@@ -369,8 +384,8 @@ pub fn question(text: &str) -> Option<Question> {
 
 /// Les petites phrases de tous les jours, sans attendre l'IA. `turn` fait varier les réponses.
 pub fn small_talk(text: &str, turn: usize) -> Option<&'static str> {
-    let said = plain(text);
-    let said = said.split(' ').filter(|w| *w != "nova").collect::<Vec<_>>().join(" ");
+    let said = mend(&plain(text));
+    let said = said.split(' ').filter(|w| !["trix", "nova"].contains(w)).collect::<Vec<_>>().join(" ");
     SMALL_TALK.iter().find(|(asked, _)| asked.contains(&said.as_str())).map(|(_, replies)| replies[turn % replies.len()])
 }
 
@@ -382,7 +397,7 @@ pub const SMALL_TALK: &[(&[&str], &[&str])] = &[
     (&["bravo", "bien joue", "super", "genial", "parfait", "excellent", "bon travail", "t es la meilleure", "tu es la meilleure"], &["Merci ! On fait une bonne équipe.", "Ça fait plaisir, merci !", "On est bons, tous les deux !"]),
     (&["au revoir", "a plus", "a plus tard", "a bientot", "bonne nuit", "a demain", "bonne soiree", "salut a plus", "bye"], &["À bientôt, pilote !", "À plus tard ! Repose-toi bien.", "Bon retour, et à la prochaine !"]),
     (&["tu es la", "t es la", "tu m entends", "est ce que tu m entends", "tu m ecoutes", "allo"], &["Oui, je t'écoute.", "Je suis là, je t'entends bien.", "Présente !"]),
-    (&["qui es tu", "tu es qui", "t es qui", "comment tu t appelles", "c est quoi ton nom", "presente toi"], &["Je suis Nova, ta copilote."]),
+    (&["qui es tu", "tu es qui", "t es qui", "comment tu t appelles", "c est quoi ton nom", "presente toi"], &["Je suis Trix, ta copilote."]),
     (&["qu est ce que tu sais faire", "tu sais faire quoi", "tu peux faire quoi", "qu est ce que tu peux faire", "a quoi tu sers"],
         &["Je m'occupe du train, des feux, des moteurs, des boucliers, du quantum et de la tour. Je te préviens aussi des dangers, et on peut discuter."]),
 ];
@@ -522,7 +537,7 @@ mod tests {
         for said in ["C'est quoi un bouclier ?", "C'est quoi le mode scan ?", "Pourquoi mes boucliers sont coupés ?", "Raconte-moi une blague.", "Mon train est cassé.", "C'est quoi mon vaisseau préféré ?", "Tu crois que j'ai assez de carburant ?"] {
             assert!(question(said).is_none(), "{said}");
         }
-        assert!(small_talk("Salut Nova, ça va ?", 0).is_some());
+        assert!(small_talk("Salut Trix, ça va ?", 0).is_some());
         assert_ne!(small_talk("Merci !", 0), small_talk("Merci !", 1));
         assert!(small_talk("Merci de sortir le train", 0).is_none());
     }

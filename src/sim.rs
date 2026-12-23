@@ -129,6 +129,7 @@ impl Sim {
                         } else {
                             vec![place("Stanton"), place("ArcCorp"), place("Area18")]
                         },
+                        jurisdiction: Some(place("UEE")),
                         armistice_zone: !self.aboard,
                         ..Default::default()
                     }),
@@ -179,6 +180,8 @@ impl Sim {
                     speed: 182.0 + 20.0 * wave,
                     altitude: Some(2_100.0),
                     radar_altitude: 1_800.0 + 60.0 * wave,
+                    heading: 42.0 + 8.0 * wave,
+                    boost: Some(sc_telemetry_proto::v1::VehicleThrusterBoost { reserves: 0.9, ..Default::default() }),
                     hydrogen_fuel: 0.74,
                     quantum_fuel: Some(0.61),
                     ..Default::default()
@@ -202,7 +205,8 @@ impl Sim {
             }),
             shields: Some(VehicleShields {
                 level: 0.8,
-                faces: vec![0.92, 0.85, 0.88, 0.5 + 0.3 * wave],
+                // Une seule attaque au début, pour montrer l'alerte ; ensuite, le bouclier reste au-dessus du seuil.
+                faces: vec![0.92, 0.85, 0.88, if self.clock < 25. { 0.5 + 0.3 * wave } else { 0.7 + 0.15 * wave }],
             }),
             health: Some(0.96),
             master_mode: Some(VehicleMasterModeState {

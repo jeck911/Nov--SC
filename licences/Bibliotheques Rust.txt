@@ -1,4 +1,4 @@
-Bibliothèques Rust utilisées par Nova, avec leurs licences.
+Bibliothèques Rust utilisées par Trix, avec leurs licences.
 
 ==============================================================================
 adler2 2.0.1 (0BSD OR MIT OR Apache-2.0) https://github.com/oyvindln/adler2

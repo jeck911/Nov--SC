@@ -18,7 +18,8 @@ const MAX_AUDIO: u64 = 20 * 1024 * 1024;
 #[derive(Deserialize, Clone, Copy, PartialEq, Eq, Hash, Debug)]
 #[serde(rename_all = "lowercase")]
 pub enum Engine {
-    Nova,
+    #[serde(rename = "nova")]
+    Trix,
     Windows,
     Voicebox,
     Elevenlabs,
@@ -56,7 +57,7 @@ fn voicebox_error(e: ureq::Error) -> String {
 }
 
 pub fn voices(engine: Engine, voice: Option<String>, key: Option<&str>) -> Result<Vec<Voice>, String> {
-    if engine == Engine::Nova {
+    if engine == Engine::Trix {
         if !tts::present() {
             return Err("La voix intégrée n'est pas installée.".into());
         }
@@ -64,7 +65,7 @@ pub fn voices(engine: Engine, voice: Option<String>, key: Option<&str>) -> Resul
         return Ok(tts::VOICES.iter().map(|(id, name)| Voice { id: (*id).into(), name: (*name).into(), french: true }).collect());
     }
     let mut list = match engine {
-        Engine::Nova => unreachable!(),
+        Engine::Trix => unreachable!(),
         Engine::Windows => windows_voices().map_err(|e| e.message())?,
         Engine::Voicebox => {
             let profiles: Vec<Value> = agent(10)
@@ -136,7 +137,7 @@ fn windows_voices() -> windows::core::Result<Vec<Voice>> {
 
 pub fn say(engine: Engine, voice: &str, text: &str, key: Option<&str>) -> Result<Vec<u8>, String> {
     match engine {
-        Engine::Nova => tts::say(voice, text),
+        Engine::Trix => tts::say(voice, text),
         Engine::Windows => say_windows(voice, text).map_err(|e| e.message()),
         Engine::Voicebox => {
             if voice.is_empty() {

@@ -10,12 +10,13 @@ use std::{
     time::{Duration, Instant},
 };
 
-use copilot_core::commands::{self, Kind, COMMANDS};
+use copilot_core::{commands::{self, Kind, COMMANDS}, trade};
 use windows::{
     core::{Result, HSTRING},
     Foundation::{TimeSpan, TypedEventHandler},
     Globalization::Language,
     Media::SpeechRecognition::*,
+    Storage::StorageFile,
     Win32::{
         Devices::FunctionDiscovery::PKEY_Device_FriendlyName,
         Media::Audio::{
@@ -27,6 +28,9 @@ use windows::{
         System::Com::{CoCreateInstance, CoInitializeEx, CoTaskMemFree, CLSCTX_ALL, COINIT_MULTITHREADED, STGM_READ},
     },
 };
+
+/// L'étiquette des phrases sur les prix et la soute.
+pub const PRICES: &str = "commerce";
 
 #[derive(Debug)]
 pub struct Heard {
@@ -70,6 +74,8 @@ const HOUR: i64 = 36_000_000_000;
 /// On garde la fin du dernier mot si le bouton est relâché un peu tôt.
 const TAIL: Duration = Duration::from_millis(300);
 const SHORT: Duration = Duration::from_millis(500);
+/// Dire seulement « Trix » ne prend pas plus longtemps.
+const NAME_ONLY: Duration = Duration::from_secs(2);
 const SILENCE: f32 = 0.004;
 
 /// Pourquoi l'écoute de Windows n'a pas démarré.
@@ -101,7 +107,7 @@ fn run(rx: Receiver<bool>, whisper: fn() -> bool, notify: Notify) {
     let understood = Arc::new(AtomicBool::new(false));
     let ended = Arc::new(AtomicBool::new(false));
     let guess: Guess = Guess::default();
-    let mut ear = open(&notify, &understood, &ended, &guess).ok();
+    let mut ear = open(whisper, &notify, &understood, &ended, &guess).ok();
     let mut device = device_id();
     let mut again = false;
     loop {
@@ -130,7 +136,7 @@ fn run(rx: Receiver<bool>, whisper: fn() -> bool, notify: Notify) {
             for pause in &RETRIES[..if backup { 1 } else { RETRIES.len() }] {
                 close(ear.take());
                 std::thread::sleep(Duration::from_millis(*pause));
-                match open(&notify, &understood, &ended, &guess).and_then(|r| {
+                match open(whisper, &notify, &understood, &ended, &guess).and_then(|r| {
                     let started = start(&r);
                     ear = Some(r);
                     Ok(started?)
@@ -197,7 +203,8 @@ fn run(rx: Receiver<bool>, whisper: fn() -> bool, notify: Notify) {
                 std::thread::sleep(Duration::from_millis(5));
             }
         }
-        let candidate = guess.lock().unwrap().take();
+        // Son nom, puis une suite que Windows n'a pas reconnue : répondre « Oui ? » ferait croire que tout va bien.
+        let candidate = guess.lock().unwrap().take().filter(|g| !only_name(g) || held < NAME_ONLY);
         let quiet = meter.is_some() && peak < SILENCE;
         if understood.load(Ordering::SeqCst) {
             notify(Ear::Closed(None));
@@ -211,7 +218,7 @@ fn run(rx: Receiver<bool>, whisper: fn() -> bool, notify: Notify) {
         }
         if !ended.load(Ordering::SeqCst) {
             close(ear.take()); // Écoute bloquée : on repart de zéro.
-            ear = open(&notify, &understood, &ended, &guess).ok();
+            ear = open(whisper, &notify, &understood, &ended, &guess).ok();
         }
     }
 }
@@ -237,13 +244,17 @@ fn start(recognizer: &SpeechRecognizer) -> Result<()> {
     recognizer.ContinuousRecognitionSession()?.StartAsync()?.get()
 }
 
+fn only_name(heard: &Heard) -> bool {
+    commands::find(&heard.id).is_some_and(|c| c.kind == Kind::Wake)
+}
+
 /// Laisse Windows finir l'analyse. Renvoie « vrai » si elle s'est terminée d'elle-même.
 fn stop(recognizer: &SpeechRecognizer, rx: &Receiver<bool>, understood: &AtomicBool, guess: &Guess, again: &mut bool, patience: Duration) -> bool {
     let Ok(stopping) = recognizer.ContinuousRecognitionSession().and_then(|s| s.StopAsync()) else {
         return false;
     };
     let since = Instant::now();
-    while since.elapsed() < patience && !understood.load(Ordering::SeqCst) && guess.lock().unwrap().is_none() {
+    while since.elapsed() < patience && !understood.load(Ordering::SeqCst) && guess.lock().unwrap().as_ref().is_none_or(only_name) {
         if stopping.Status().is_ok_and(|s| s != windows_future::AsyncStatus::Started) {
             // Le résultat peut arriver juste après l'arrêt.
             std::thread::sleep(Duration::from_millis(100));
@@ -378,20 +389,35 @@ pub fn wav_at(samples: &[i16], rate: u32) -> Vec<u8> {
     out
 }
 
-fn open(notify: &Notify, understood: &Arc<AtomicBool>, ended: &Arc<AtomicBool>, guess: &Guess) -> std::result::Result<SpeechRecognizer, Trouble> {
+/// Windows ne lit une grammaire que dans un fichier.
+fn prices() -> Result<SpeechRecognitionGrammarFileConstraint> {
+    let folder = crate::memory::home().map_or_else(std::env::temp_dir, |h| h.to_path_buf());
+    let path = folder.join("ecoute-commerce.grxml");
+    let _ = std::fs::write(&path, trade::grammar());
+    let file = StorageFile::GetFileFromPathAsync(&HSTRING::from(path.as_path()))?.get()?;
+    SpeechRecognitionGrammarFileConstraint::CreateWithTag(&file, &HSTRING::from(PRICES))
+}
+
+fn open(whisper: fn() -> bool, notify: &Notify, understood: &Arc<AtomicBool>, ended: &Arc<AtomicBool>, guess: &Guess) -> std::result::Result<SpeechRecognizer, Trouble> {
     let recognizer = SpeechRecognizer::Create(&Language::CreateLanguage(&HSTRING::from("fr-FR"))?)?;
     for command in COMMANDS {
-        // « Nova » est facultatif : le bouton suffit à montrer que tu lui parles.
+        // « Trix » est facultatif : le bouton suffit à montrer que tu lui parles.
         let phrases: Vec<HSTRING> = commands::ways(command)
             .iter()
             .flat_map(|p| match command.kind {
                 Kind::Wake => vec![HSTRING::from(p)],
-                _ => vec![HSTRING::from(p), HSTRING::from(format!("Nova {p}"))],
+                _ => vec![HSTRING::from(p), HSTRING::from(format!("Trix {p}"))],
             })
             .collect();
         let list = windows_collections::IIterable::<HSTRING>::from(phrases);
         let constraint = SpeechRecognitionListConstraint::CreateWithTag(&list, &HSTRING::from(command.id))?;
         recognizer.Constraints()?.Append(&constraint)?;
+    }
+    // Les marchandises, pour demander un prix sans Whisper.
+    match prices() {
+        Ok(constraint) => recognizer.Constraints()?.Append(&constraint)?,
+        // Les ordres du vaisseau marchent quand même.
+        Err(e) => crate::memory::trace(&format!("Écoute des prix par Windows impossible : {e}")),
     }
     let status = recognizer.CompileConstraintsAsync()?.get()?.Status()?;
     if status != SpeechRecognitionResultStatus::Success {
@@ -418,7 +444,11 @@ fn open(notify: &Notify, understood: &Arc<AtomicBool>, ended: &Arc<AtomicBool>, 
                         id: result.Constraint()?.Tag()?.to_string(),
                         text: result.Text()?.to_string(),
                     };
-                    if sure {
+                    if only_name(&heard) {
+                        // « Trix… ajoute 15 SCU » : après une pause, la suite arrive à part. On l'attend.
+                        guess.lock().unwrap().get_or_insert(heard);
+                    } else if sure && !(heard.id == PRICES && whisper()) {
+                        // Un nom et un nombre s'entendent mal : si Whisper est là, il vérifie d'abord.
                         understood.store(true, Ordering::SeqCst);
                         notify(Ear::Heard(heard));
                     } else {
@@ -435,6 +465,25 @@ fn open(notify: &Notify, understood: &Arc<AtomicBool>, ended: &Arc<AtomicBool>, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn son_nom_seul_n_arrete_pas_l_ecoute() {
+        let wake = COMMANDS.iter().find(|c| c.kind == Kind::Wake).unwrap().id;
+        assert!(only_name(&Heard { id: wake.into(), text: "Trix".into() }));
+        assert!(!only_name(&Heard { id: PRICES.into(), text: "Trix ajoute quinze S C U de Savrilium".into() }));
+        assert!(!only_name(&Heard { id: "gear_down".into(), text: "Trix sors le train".into() }));
+    }
+
+    /// Prépare la liste des phrases, sans ouvrir le micro : cargo test --release liste_de_phrases -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn liste_de_phrases() {
+        let start = Instant::now();
+        let ready = open(|| false, &(Arc::new(|_| {}) as Notify), &Arc::default(), &Arc::default(), &Guess::default());
+        println!("prêtes en {:?} ; grammaire des prix : {}", start.elapsed(), prices().is_ok());
+        println!("fichier : {}", std::env::temp_dir().join("ecoute-commerce.grxml").display());
+        close(Some(ready.unwrap_or_else(|_| panic!("la liste est refusée"))));
+    }
 
     /// Ouvre le vrai micro par courts instants, sans rien enregistrer : cargo test --release --bin Copilot ecoute_repetee -- --ignored --nocapture
     #[test]

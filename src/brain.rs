@@ -1,5 +1,5 @@
 //! La discussion libre : Whisper écrit ce que tu dis, puis une IA locale répond.
-//! Les deux sont fournis avec Nova (voir motors.rs). Tout reste sur ce PC. L'IA ne fait que parler : elle ne peut lancer aucune action.
+//! Les deux sont fournis avec Trix (voir motors.rs). Tout reste sur ce PC. L'IA ne fait que parler : elle ne peut lancer aucune action.
 
 use std::{collections::VecDeque, time::Duration};
 
@@ -22,7 +22,7 @@ const ROOM: usize = 10_500;
 
 pub const ASLEEP: &str = "Mon IA locale ne répond pas. Vérifie le dossier « moteurs », puis relance-moi.";
 
-const CHARACTER: &str = "Tu es Nova, un petit robot copilote dans Star Citizen. Tu parles avec le joueur, à voix haute, en français, et tu le tutoies. \
+const CHARACTER: &str = "Tu es Trix, un petit robot copilote dans Star Citizen. Tu parles avec le joueur, à voix haute, en français, et tu le tutoies. \
 Tu es chaleureuse, vive, avec un peu d'humour, comme une vraie coéquipière. \
 Réponds en une phrase courte et naturelle, deux au plus, sans liste, sans titre, sans emoji. \
 Réponds directement à ce qui est dit, et varie tes tournures. \
@@ -44,7 +44,7 @@ fn agent(seconds: u64) -> ureq::Agent {
 
 /// Charge l'IA et Whisper à l'avance, pour répondre plus vite.
 pub fn warm_up() {
-    // Lire d'avance le caractère de Nova et ses souvenirs rend la première réponse aussi rapide que les autres.
+    // Lire d'avance le caractère de Trix et ses souvenirs rend la première réponse aussi rapide que les autres.
     let mut request = Chat::resume().request(&View::default(), false, "Salut");
     request["max_tokens"] = json!(1);
     let _ = think(request);
@@ -52,11 +52,11 @@ pub fn warm_up() {
 
 /// Mots du jeu donnés à Whisper, pour qu'il écrive « phares » et non « faches ».
 /// Aucun ordre ici : sur un simple bruit, Whisper peut recopier ce texte.
-const WORDS: &str = "Vocabulaire du vaisseau : SCM, NAV, scan, ping, feux, phares, train d'atterrissage, boucliers, armes, moteurs, propulseurs, quantum, saut, ATC, tour de contrôle, mobiGlas.";
+const WORDS: &str = "Vocabulaire du vaisseau : Trix, SCM, NAV, scan, ping, feux, phares, train d'atterrissage, boucliers, armes, moteurs, propulseurs, quantum, saut, ATC, tour de contrôle, mobiGlas.";
 
 /// Ce qui a été dit, ou rien si l'on n'entend pas de vraie phrase.
 pub fn transcribe(wav: &[u8]) -> Result<Option<String>, String> {
-    const EDGE: &str = "----copilot-nova-7d1f";
+    const EDGE: &str = "----copilot-trix-7d1f";
     let mut body = Vec::with_capacity(wav.len() + 600);
     for (name, value) in [("language", "fr"), ("response_format", "json"), ("prompt", WORDS), ("temperature_inc", "0"), ("audio_ctx", &window(wav))] {
         body.extend(format!("--{EDGE}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n").bytes());
@@ -133,7 +133,7 @@ impl Chat {
         if !same.is_empty() {
             question += "\n[Extraits de vos anciennes discussions]\n";
             for (said, reply) in same {
-                question += &format!("Joueur : {said}\nNova : {reply}\n");
+                question += &format!("Joueur : {said}\nTrix : {reply}\n");
             }
         }
         question += &format!("\n[Le joueur te dit]\n{said}");
@@ -162,7 +162,7 @@ impl Chat {
 /// Les anciens échanges qui partagent des mots avec la question.
 fn related<'a>(talks: &'a [(String, String)], said: &str) -> Vec<&'a (String, String)> {
     const COMMON: [&str; 24] = [
-        "avec", "dans", "pour", "plus", "quoi", "comment", "cette", "faire", "fait", "bien", "tout", "tous", "mais", "nova", "quel", "quelle", "etre", "avoir", "encore",
+        "avec", "dans", "pour", "plus", "quoi", "comment", "cette", "faire", "fait", "bien", "tout", "tous", "mais", "trix", "quel", "quelle", "etre", "avoir", "encore",
         "aussi", "parle", "souvien", "rappell", "suis",
     ];
     let words = |text: &str| -> Vec<String> {
@@ -217,7 +217,7 @@ fn facts(view: &View, simulated: bool, said: &str) -> String {
         lines.push("Simulation : ces données sont inventées pour essayer l'application.".to_owned());
     }
     if view.session != "game" {
-        lines.push("Le joueur n'est pas en partie, ou Nova n'est pas connectée au jeu : aucune donnée.".into());
+        lines.push("Le joueur n'est pas en partie, ou Trix n'est pas connectée au jeu : aucune donnée.".into());
         return lines.join("\n");
     }
     // Une petite IA juge mal les chiffres seuls : on lui dit ce qu'ils valent.
@@ -262,8 +262,8 @@ fn facts(view: &View, simulated: bool, said: &str) -> String {
         }
         None => lines.push("Le joueur est à pied.".into()),
     }
-    if let Some(place) = &view.place {
-        lines.push(format!("Lieu : {place}"));
+    if view.place.is_some() || view.system.is_some() {
+        lines.push(format!("Lieu : {}", commands::answer(Info::Place, view)));
     }
     if let Some(h) = view.heart.filter(|_| about(&["coeur", "cardiaque", "stress", "calme"])) {
         lines.push(format!("Rythme cardiaque du joueur : {} battements par minute", h.round()));
@@ -292,7 +292,7 @@ mod tests {
     fn les_inventions_de_whisper_sont_ignorees() {
         assert_eq!(real_speech(" Sous-titres réalisés par la communauté d'Amara.org"), None);
         assert_eq!(real_speech(" ... "), None);
-        assert_eq!(real_speech(" Salut Nova. ").as_deref(), Some("Salut Nova."));
+        assert_eq!(real_speech(" Salut Trix. ").as_deref(), Some("Salut Trix."));
     }
 
     #[test]

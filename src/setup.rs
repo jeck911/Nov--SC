@@ -9,11 +9,11 @@ use std::{
     time::{Duration, Instant},
 };
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tauri::Emitter;
 
-use crate::{motors, tts};
+use crate::{memory, motors, tts};
 
 struct Model {
     path: &'static str,
@@ -23,7 +23,7 @@ struct Model {
 }
 
 static MODELS: [Model; 3] = [
-    // La voix d'abord : Nova peut parler avant la fin.
+    // La voix d'abord : Trix peut parler avant la fin.
     Model {
         path: "voix/model.safetensors",
         url: "https://huggingface.co/kyutai/pocket-tts-without-voice-cloning/resolve/1e08e6a23401048648a9fdcfde2f89348215c2a7/languages/french_24l/model.safetensors",
@@ -60,36 +60,52 @@ fn ready(root: &Path, m: &Model) -> bool {
     fs::metadata(root.join(m.path)).is_ok_and(|f| f.len() == m.size)
 }
 
-/// La voix suffit au départ. L'écoute et l'IA (3 Go) ne servent qu'à la discussion.
-fn wanted(chat: bool) -> impl Iterator<Item = &'static Model> {
-    MODELS.iter().filter(move |m| chat || m.path.starts_with("voix/"))
+/// Ce que le joueur veut utiliser. La voix suffit au départ.
+#[derive(Deserialize, Clone, Copy, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum Pack {
+    Voix,
+    /// L'écoute fine seule (0,5 Go).
+    Ecoute,
+    /// Tout : la voix, l'écoute et l'IA (3 Go de plus que la voix).
+    Discussion,
+}
+
+fn wanted(pack: Pack) -> impl Iterator<Item = &'static Model> {
+    MODELS.iter().filter(move |m| match pack {
+        Pack::Voix => m.path.starts_with("voix/"),
+        Pack::Ecoute => m.path.starts_with("ecoute/"),
+        Pack::Discussion => true,
+    })
 }
 
 /// Ce qu'il reste à télécharger, en octets.
-pub fn missing(chat: bool) -> u64 {
-    root().map_or(0, |root| wanted(chat).filter(|m| !ready(&root, m)).map(|m| m.size).sum())
+pub fn missing(pack: Pack) -> u64 {
+    root().map_or(0, |root| wanted(pack).filter(|m| !ready(&root, m)).map(|m| m.size).sum())
 }
 
 /// Bloquant. Une seule fois à la fois ; une coupure reprend où elle en était.
-pub fn download(app: &tauri::AppHandle, chat: bool) {
+pub fn download(app: &tauri::AppHandle, pack: Pack) {
     static BUSY: AtomicBool = AtomicBool::new(false);
     if BUSY.swap(true, Ordering::SeqCst) {
         return;
     }
-    let result = run(chat, &mut |p| {
+    memory::trace(&format!("Téléchargement : début, {:.1} Go", missing(pack) as f64 / 1e9));
+    let result = run(pack, &mut |p| {
         let _ = app.emit("setup", p);
     });
     BUSY.store(false, Ordering::SeqCst);
     let ok = result.is_ok();
+    memory::trace(&format!("Téléchargement : {}", result.as_ref().map_or_else(|e| e.as_str(), |_| "terminé")));
     let _ = app.emit("setup", Progress { finished: ok, problem: result.err(), ..Default::default() });
     if ok {
         tts::warm_up(None);
     }
 }
 
-fn run(chat: bool, tell: &mut dyn FnMut(Progress)) -> Result<(), String> {
-    let root = root().ok_or("Le dossier « moteurs » manque. Réinstalle Nova.")?;
-    let todo: Vec<&Model> = wanted(chat).filter(|m| !ready(&root, m)).collect();
+fn run(pack: Pack, tell: &mut dyn FnMut(Progress)) -> Result<(), String> {
+    let root = root().ok_or("Le dossier « moteurs » manque. Réinstalle Trix.")?;
+    let todo: Vec<&Model> = wanted(pack).filter(|m| !ready(&root, m)).collect();
     let total = todo.iter().map(|m| m.size).sum();
     let mut before = 0;
     for m in todo {

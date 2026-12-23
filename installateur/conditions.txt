@@ -1,4 +1,4 @@
-﻿NOVA, COPILOTE NON OFFICIEL POUR STAR CITIZEN
+﻿TRIX, COPILOTE NON OFFICIEL POUR STAR CITIZEN
 
 This project is unofficial and independent. It is neither endorsed nor supported by Roberts Space Industries or Cloud Imperium Games.
 
@@ -8,28 +8,29 @@ This site is not endorsed by or affiliated with the Cloud Imperium or Roberts Sp
 
 Star Citizen®, Roberts Space Industries® and Cloud Imperium® are registered trademarks of Cloud Imperium Rights LLC
 
-1. CE QUE FAIT NOVA
-Nova affiche les données que Star Citizen met à disposition par sa télémétrie officielle, parle avec toi et envoie au jeu les actions que tu demandes toi-même, par un bouton ou à voix haute. Elle ne joue pas à ta place.
+1. CE QUE FAIT TRIX
+Trix affiche les données que Star Citizen met à disposition par sa télémétrie officielle, parle avec toi et envoie au jeu les actions que tu demandes toi-même, par un bouton ou à voix haute. Elle ne joue pas à ta place.
 
 2. SES LIMITES
-Nova est gratuite et fournie telle quelle, sans garantie. Son IA et sa voix sont artificielles : elle peut mal comprendre ou se tromper. Elle peut cesser de marcher après une mise à jour du jeu. L'IA, facultative, demande environ 2,5 Go de mémoire libre, et les modèles environ 4 Go de disque.
+Trix est gratuite et fournie telle quelle, sans garantie. Son IA et sa voix sont artificielles : elle peut mal comprendre ou se tromper. Elle peut cesser de marcher après une mise à jour du jeu. L'IA, facultative, demande environ 2,5 Go de mémoire libre, et les modèles environ 4 Go de disque.
 
 3. TES DONNÉES
-Les données brutes du jeu et ta voix restent sur ton PC. Le son du micro n'est jamais enregistré. Nova écrit sur ton PC, dans des fichiers texte, tes souvenirs, vos 50 derniers échanges et un journal de 1 000 lignes (ce qu'elle a entendu, compris et répondu, et les alertes) ; tu peux les lire et les effacer dans Réglages. Le micro n'est ouvert que pendant que tu maintiens le bouton. Ta phrase secrète et ta clé ElevenLabs sont gardées dans le coffre de Windows, seulement si tu les enregistres ; tu peux les effacer dans Nova.
-Nova va sur Internet pour :
+Les données brutes du jeu et ta voix restent sur ton PC. Le son du micro n'est jamais enregistré. Trix écrit sur ton PC, dans des fichiers texte, tes souvenirs, vos 50 derniers échanges et un journal de 1 000 lignes (ce qu'elle a entendu, compris et répondu, et les alertes). Trix les garde pour elle : rien n'est envoyé tout seul. Tu peux les lire et les effacer dans Réglages. Le micro n'est ouvert que pendant que tu maintiens le bouton. Ta phrase secrète et ta clé ElevenLabs sont gardées dans le coffre de Windows, seulement si tu les enregistres ; tu peux les effacer dans Trix.
+Trix va sur Internet pour :
 - télécharger ses modèles une fois, depuis Hugging Face ;
 - regarder à chaque démarrage si une mise à jour existe sur GitHub, et la télécharger seulement si tu cliques sur le bouton ;
+- télécharger la liste des prix des marchandises sur UEX (uexcorp.space), seulement quand tu demandes un prix, ouvres l'onglet Commerce ou cliques sur « Vérifier maintenant ». UEX ne reçoit ni ta question, ni ce que tu transportes, ni où tu es ; comme tout site, il voit ton adresse Internet. Ces prix sont relevés par des joueurs, sans garantie, et UEX est indépendant de Trix et de CIG ;
 - télécharger les composants Visual C++ chez Microsoft, s'ils manquent à l'installation ;
-- envoyer à ElevenLabs les phrases que Nova doit dire, avec ta clé et la voix choisie, seulement si tu choisis ce service et que tu l'acceptes. Ces phrases peuvent contenir des infos de ta partie, comme « Bouclier droit à 38 % ». Les données brutes du jeu, le son de ton micro, ta phrase secrète et les fichiers de ta mémoire et de ton journal ne lui sont jamais envoyés.
+- envoyer à ElevenLabs les phrases que Trix doit dire, avec ta clé et la voix choisie, seulement si tu choisis ce service et que tu l'acceptes. Ces phrases peuvent contenir des infos de ta partie, comme « Bouclier droit à 38 % ». Les données brutes du jeu, le son de ton micro, ta phrase secrète et les fichiers de ta mémoire et de ton journal ne lui sont jamais envoyés.
 Ces services voient alors ton adresse IP, comme pour tout téléchargement.
 
 4. AIDE ET VIE PRIVÉE
 Serveur Discord =SEPT= : https://discord.gg/9xQUyYUkmh
 
 5. LA VOIX : USAGES INTERDITS
-La voix utilise Pocket TTS, de Kyutai (programme sous licence MIT, modèle français sous licence Creative Commons Attribution 4.0). Nova douce, Nova vive et Nova homme sont des voix inventées, créées avec Qwen3-TTS : elles n'imitent personne. Les neuf autres viennent de vraies personnes : Estelle et Théo de voix données au domaine public (CC0) et publiées par Kyutai, Camille, Louise, Juliette, Manon, Marc, Antoine et Julien de lectures du jeu de données CML-TTS (CC BY 4.0), transformées en voix pour Nova. Ces prénoms sont inventés, et ces personnes n'approuvent pas Nova.
-En installant Nova, tu acceptes de ne pas utiliser cette voix pour une activité illégale, trompeuse ou nuisible : par exemple imiter quelqu'un sans son accord, tromper avec de fausses informations ou de faux appels, faire passer un son artificiel pour un vrai enregistrement, ou créer des contenus haineux ou de harcèlement.
+La voix utilise Pocket TTS, de Kyutai (programme sous licence MIT, modèle français sous licence Creative Commons Attribution 4.0). Trix douce, Trix vive et Trix homme sont des voix inventées, créées avec Qwen3-TTS : elles n'imitent personne. Les neuf autres viennent de vraies personnes : Estelle et Théo de voix données au domaine public (CC0) et publiées par Kyutai, Camille, Louise, Juliette, Manon, Marc, Antoine et Julien de lectures du jeu de données CML-TTS (CC BY 4.0), transformées en voix pour Trix. Ces prénoms sont inventés, et ces personnes n'approuvent pas Trix.
+En installant Trix, tu acceptes de ne pas utiliser cette voix pour une activité illégale, trompeuse ou nuisible : par exemple imiter quelqu'un sans son accord, tromper avec de fausses informations ou de faux appels, faire passer un son artificiel pour un vrai enregistrement, ou créer des contenus haineux ou de harcèlement.
 La licence est installée dans « moteurs\voix ».
 
 6. AUTRES LICENCES
-Les licences du SDK de Cloud Imperium Games, de Qwen3, de Whisper, de llama.cpp, de Pocket TTS et des autres composants sont installées avec Nova et s'ouvrent depuis « À propos ».
+Les licences du SDK de Cloud Imperium Games, de Qwen3, de Whisper, de llama.cpp, de Pocket TTS et des autres composants sont installées avec Trix et s'ouvrent depuis « À propos ».

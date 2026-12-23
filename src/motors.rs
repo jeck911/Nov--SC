@@ -1,5 +1,5 @@
-//! Les moteurs fournis avec Nova : l'IA (llama.cpp), l'écoute (whisper.cpp) et la voix (voir `tts.rs`).
-//! Nova les lance sans fenêtre, sur ce PC seulement, et Windows les arrête avec elle.
+//! Les moteurs fournis avec Trix : l'IA (llama.cpp), l'écoute (whisper.cpp) et la voix (voir `tts.rs`).
+//! Trix les lance sans fenêtre, sur ce PC seulement, et Windows les arrête avec elle.
 
 use std::{
     fs,
@@ -19,6 +19,8 @@ use windows::Win32::{
     },
     System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX},
 };
+
+use crate::memory;
 
 const NO_WINDOW: u32 = 0x0800_0000;
 const PATIENCE: Duration = Duration::from_secs(90);
@@ -82,9 +84,21 @@ fn mind_options() -> &'static [&'static str] {
 }
 
 impl Motor {
+    #[cfg(test)]
+    pub fn running(&self) -> bool {
+        self.running.lock().unwrap().is_some()
+    }
+
+    /// Vivant ou tombé ; « None » s'il n'a pas encore démarré ou s'il charge. N'attend jamais.
+    pub fn alive(&self) -> Option<bool> {
+        let mut running = self.running.try_lock().ok()?;
+        running.as_mut().map(|(child, _)| matches!(child.try_wait(), Ok(None)))
+    }
+
     /// Arrête le moteur et rend sa mémoire.
     pub fn stop(&self) {
         if let Some((mut child, _)) = self.running.lock().ok().and_then(|mut r| r.take()) {
+            memory::trace(&format!("Moteur {} : arrêté", self.program));
             let _ = child.kill();
             let _ = child.wait();
         }
@@ -97,6 +111,7 @@ impl Motor {
             if matches!(child.try_wait(), Ok(None)) {
                 return Ok(format!("http://127.0.0.1:{port}"));
             }
+            memory::trace(&format!("Moteur {} : il s'était arrêté tout seul, je le relance", self.program));
         }
         *running = None;
         let (child, port) = self.start()?;
@@ -123,7 +138,18 @@ impl Motor {
 }
 
 /// Lance un moteur sans fenêtre, sur un port libre de ce PC, et attend qu'il réponde.
-pub fn launch(mut command: Command, name: &str) -> Result<(Child, u16), String> {
+pub fn launch(command: Command, name: &str) -> Result<(Child, u16), String> {
+    let (start, before) = (Instant::now(), free_memory());
+    let done = run(command, name);
+    let result = match &done {
+        Ok(_) => "prêt",
+        Err(e) => e,
+    };
+    memory::trace(&format!("Moteur {name} : {result}, en {:.1} s · mémoire libre {:.1} Go avant, {:.1} Go après", start.elapsed().as_secs_f32(), before as f64 / 1e9, free_memory() as f64 / 1e9));
+    done
+}
+
+fn run(mut command: Command, name: &str) -> Result<(Child, u16), String> {
     let port = TcpListener::bind("127.0.0.1:0").and_then(|l| l.local_addr()).map_err(|e| e.to_string())?.port();
     let mut child = command
         .args(["--host", "127.0.0.1", "--port", &port.to_string()])
@@ -153,7 +179,7 @@ pub fn secret() -> &'static str {
     })
 }
 
-/// Attache le moteur à Nova : même si elle plante, Windows l'arrête.
+/// Attache le moteur à Trix : même si elle plante, Windows l'arrête.
 fn leash(child: &Child) {
     static JOB: OnceLock<Option<usize>> = OnceLock::new();
     let job = JOB.get_or_init(|| unsafe {

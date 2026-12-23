@@ -1,6 +1,6 @@
-# Le langage Star Citizen pour Nova
+# Le langage Star Citizen pour Trix
 
-Liste de travail du 23/12/2026. Rien n'est encore dans Nova.
+Liste de travail du 23/12/2026. Trix s'appelait Nova quand elle a été écrite.
 Ajoute tes mots où tu veux, ou dis-les moi.
 
 « * » = proposé par moi ou tiré de ton journal, pas trouvé dans une source.
@@ -18,7 +18,7 @@ Ajoute tes mots où tu veux, ou dis-les moi.
 
 Toutes les formes doivent marcher : « éteins », « éteindre », « tu peux éteindre », « éteins-moi ».
 
-## 2. Ce que Nova sait déjà commander
+## 2. Ce que Trix sait déjà commander
 
 | Action | Noms à comprendre |
 |---|---|
@@ -57,7 +57,7 @@ Toutes les formes doivent marcher : « éteins », « éteindre », « tu peux �
 
 ## 3. Les mots mal entendus
 
-| Nova a écrit | Il fallait comprendre |
+| Trix a écrit | Il fallait comprendre |
 |---|---|
 | la TC, TTC | ATC |
 | le canton | le quantum |
@@ -68,7 +68,7 @@ Toutes les formes doivent marcher : « éteins », « éteindre », « tu peux �
 
 ## 4. À comprendre, mais sans action connue
 
-Nova n'a aujourd'hui aucune commande pour ces demandes.
+Trix n'a aujourd'hui aucune commande pour ces demandes.
 Elle devra dire « je ne peux pas faire ça », jamais « c'est fait ».
 
 | Sujet | Mots |
@@ -81,7 +81,7 @@ Elle devra dire « je ne peux pas faire ça », jamais « c'est fait ».
 | Atterrissage automatique | auto land, atterrissage assisté |
 | Couper un composant précis | refroidisseurs, coolers, radar, quantum drive |
 
-À vérifier : l'aide à la visée **ESP**. Une commande semble exister, mais Nova ne l'utilise pas encore.
+À vérifier : l'aide à la visée **ESP**. Une commande semble exister, mais Trix ne l'utilise pas encore.
 
 ## 5. Le vocabulaire pour la Discussion
 
