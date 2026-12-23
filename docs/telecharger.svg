@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="460" height="84" viewBox="0 0 460 84" role="img" aria-label="Télécharger Trix pour Windows">
+  <rect x="2" y="2" width="456" height="80" rx="14" fill="#1f8f4d" stroke="#4ff0b0" stroke-width="3"/>
+  <path d="M48 20v28m-13-12 13 13 13-13M31 62h34" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="88" y="40" font-family="Segoe UI,Arial,sans-serif" font-size="27" font-weight="700" fill="#fff">Télécharger Trix</text>
+  <text x="88" y="65" font-family="Segoe UI,Arial,sans-serif" font-size="17" fill="#fff">Installateur pour Windows 10 et 11</text>
+</svg>

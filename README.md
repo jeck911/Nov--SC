@@ -4,6 +4,21 @@ Copilote vocal gratuit et non officiel, compatible avec Star Citizen (Alpha 5.0)
 
 > This project is unofficial and independent. It is neither endorsed nor supported by Roberts Space Industries or Cloud Imperium Games.
 
+## Installer
+
+<a href="https://github.com/jeck911/TRIX--SC/releases/latest/download/Trix-installateur.exe"><img src="docs/telecharger.svg" alt="Télécharger Trix pour Windows" width="460"></a>
+
+> [!IMPORTANT]
+> Utilise ce bouton, **pas** le bouton vert « Code » ni « Download ZIP » : ils donnent le code source, pas le programme.
+
+1. Lance `Trix-installateur.exe`. Il n'est pas signé : Windows affiche un avertissement. Son empreinte SHA-256 est indiquée avec [chaque version](https://github.com/jeck911/TRIX--SC/releases/latest).
+2. Ouvre Trix : au premier lancement, elle télécharge sa voix et te pose trois questions (voix, bouton pour parler, discussion). Tout se change ensuite dans « Réglages ».
+3. Dans le jeu, ouvre Options > Comms, FOIP, VR & Head Tracking.
+4. Mets « Game Telemetry » et « Game Telemetry Actions » sur Yes, et laisse « Local Services Access » sur Local Only.
+5. Copie « Game Telemetry Passphrase » et colle-la dans Trix. Ne la donne à personne.
+
+Le mode simulé permet d'essayer Trix sans le jeu.
+
 ![Trix à bord d'un vaisseau, en mode simulé](docs/vaisseau.png)
 
 ## Ce que fait Trix
@@ -30,16 +45,6 @@ Copilote vocal gratuit et non officiel, compatible avec Star Citizen (Alpha 5.0)
 - Trix va sur Internet pour télécharger ses modèles une fois (Hugging Face), pour regarder à chaque démarrage si une mise à jour existe sur GitHub (elle ne s'installe que si tu cliques), pour télécharger la liste des prix sur UEX quand tu demandes un prix ou ouvres l'onglet Commerce (UEX ne reçoit ni ta question, ni ta soute, ni ta position ; comme tout site, il voit ton adresse Internet), pour les composants Visual C++ s'ils manquent (Microsoft) et, si tu choisis ElevenLabs et que tu l'acceptes, pour lui envoyer les phrases que Trix doit dire (elles peuvent contenir des infos de ta partie, comme « Bouclier droit à 38 % »), avec ta clé et la voix choisie. Les données brutes du jeu, le son de ton micro et ta phrase secrète ne lui sont jamais envoyés, ni les fichiers de ta mémoire et de ton journal.
 
 **Aide et vie privée :** serveur Discord =SEPT=, https://discord.gg/9xQUyYUkmh
-
-## Installer
-
-1. Télécharge `Trix-installateur.exe` dans [Releases](../../releases) et lance-le. L'installateur n'est pas signé : Windows affiche un avertissement. Son empreinte SHA-256 est indiquée avec chaque version.
-2. Ouvre Trix : au premier lancement, elle télécharge sa voix et te pose trois questions (voix, bouton pour parler, discussion). Tout se change ensuite dans « Réglages ».
-3. Dans le jeu, ouvre Options > Comms, FOIP, VR & Head Tracking.
-4. Mets « Game Telemetry » et « Game Telemetry Actions » sur Yes, et laisse « Local Services Access » sur Local Only.
-5. Copie « Game Telemetry Passphrase » et colle-la dans Trix. Ne la donne à personne.
-
-Le mode simulé permet d'essayer Trix sans le jeu.
 
 ## Voix
 
