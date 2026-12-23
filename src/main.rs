@@ -22,6 +22,7 @@ use std::{
 use copilot_core::{
     actions,
     commands::{self, Kind, Near, COMMANDS},
+    lingo::{self, Meaning, Question},
     sim::{self, Sim},
     view::{self, View},
     watch::Watch,
@@ -59,7 +60,7 @@ static FORGET: AtomicBool = AtomicBool::new(false);
 /// La discussion libre (Whisper et l'IA) prend plusieurs Go : elle reste éteinte tant que le joueur ne l'allume pas.
 static CHAT: AtomicBool = AtomicBool::new(false);
 /// L'IA et l'écoute fine prennent environ 2 Go : on garde de la marge pour le jeu.
-const CHAT_NEEDS: u64 = 3_000_000_000;
+const CHAT_NEEDS: u64 = 2_500_000_000;
 const NOT_HEARD: &str = "Je n'ai pas compris, alors je n'ai rien fait. Dis un ordre court, comme « sors le train ».";
 
 #[derive(Default)]
@@ -304,6 +305,8 @@ enum Wait {
 struct Talk {
     pending: Option<(&'static commands::Command, Instant, Wait)>,
     chat: brain::Chat,
+    /// Pour varier les petites phrases.
+    turn: usize,
     /// Les étapes de la réponse, pour le journal.
     trace: Vec<String>,
 }
@@ -368,6 +371,16 @@ impl Talk {
                 return self.reply(app, Heard { id: question.id.into(), text }).await;
             }
         }
+        // Un sujet connu, mais sans action, ou deux ordres d'un coup : Nova le dit, et n'envoie rien.
+        let clear = match lingo::understand(&text) {
+            Some(Meaning::Unable) => Some(("sans action connue", commands::UNABLE)),
+            Some(Meaning::Several) => Some(("plusieurs ordres", commands::SEVERAL)),
+            _ => None,
+        };
+        if let Some((why, reply)) = clear {
+            self.trace.push(format!("Compris : {why}"));
+            return failed(text, reply.into());
+        }
         match commands::near(&text) {
             Some(Near::Maybe(command)) if hint.is_some_and(|c| c.id == command.id) => return self.reply(app, Heard { id: command.id.into(), text }).await,
             Some(Near::Sure(command)) => return self.reply(app, Heard { id: command.id.into(), text }).await,
@@ -381,6 +394,19 @@ impl Talk {
         if commands::unknown_order(&text) {
             self.trace.push("Compris : ordre inconnu".into());
             return failed(text, commands::UNKNOWN_ORDER.into());
+        }
+        // Ce que Nova sait déjà n'attend pas l'IA : c'est immédiat, et exact.
+        let known = match lingo::question(&text) {
+            Some(Question::State(info)) => Some(commands::answer(info, &app.0.lock().unwrap().snapshot().view)),
+            Some(Question::Ammo) => Some(commands::NO_AMMO.into()),
+            Some(Question::Shop) => Some(commands::NO_SHOP.into()),
+            None => lingo::small_talk(&text, self.turn).map(Into::into),
+        };
+        if let Some(reply) = known {
+            self.turn += 1;
+            self.trace.push("Compris : réponse directe".into());
+            self.note(&text, &reply);
+            return Spoken { heard: text, reply, mood: "contente" };
         }
         let start = Instant::now();
         let reply = self.chat(app, &text).await;
@@ -423,6 +449,12 @@ impl Talk {
         };
         let request = self.chat.request(&view, simulated, said);
         let reply = blocking(move || brain::think(request)).await?;
+        // Aucun ordre n'est parti : l'IA ne doit pas dire le contraire.
+        let honest = lingo::honest(&reply);
+        if honest.as_ref() != Some(&reply) {
+            self.trace.push(format!("Corrigé, l'IA disait : « {reply} »"));
+        }
+        let reply = honest.unwrap_or_else(|| commands::ONLY_TALK.into());
         self.note(said, &reply);
         Ok(reply)
     }
@@ -466,6 +498,13 @@ impl Talk {
         };
         if !target.is_empty() && before == target {
             return (format!("Tu es déjà en {}.", if target == "NAV" { "navigation" } else { "mode combat" }), "normal");
+        }
+        // Une seule touche lance et coupe le quantum : on regarde où il en est, pour ne jamais faire l'inverse.
+        let traveling = app.0.lock().unwrap().read().view.ship.is_some_and(|s| s.traveling);
+        match command.id {
+            "quantum_on" if traveling => return (commands::JUMPING.into(), "normal"),
+            "quantum_off" if !traveling => return (commands::NO_JUMP.into(), "normal"),
+            _ => {}
         }
         let done = match command.kind {
             Kind::Act(names) | Kind::Risky(names) => {
@@ -628,16 +667,14 @@ async fn speak(
     voice: String,
     text: String,
 ) -> Result<tauri::ipc::Response, String> {
-    let used = speak::route(engine, &text);
-    let voice = if used == engine { voice } else { String::new() };
-    let key = (used, voice.clone(), text.clone());
+    let key = (engine, voice.clone(), text.clone());
     if let Some(audio) = state.cache.lock().unwrap().get(&key) {
         return Ok(tauri::ipc::Response::new(audio.clone()));
     }
     let fixed = commands::is_fixed(&text);
     let audio = tauri::async_runtime::spawn_blocking(move || {
-        let secret = (used == Engine::Elevenlabs).then(eleven_key).flatten();
-        speak::say(used, &voice, &text, secret.as_deref())
+        let secret = (engine == Engine::Elevenlabs).then(eleven_key).flatten();
+        speak::say(engine, &voice, &text, secret.as_deref())
     })
     .await
     .map_err(|e| e.to_string())??;
@@ -701,7 +738,7 @@ fn models_missing(chat: bool) -> u64 {
 async fn discuss(on: bool) -> Result<(), String> {
     let free = motors::free_memory();
     if on && free < CHAT_NEEDS {
-        return Err(format!("Il reste {} Go de mémoire libre, et la discussion en demande 3. Ferme un programme, puis réessaie.", format!("{:.1}", free as f64 / 1e9).replace('.', ",")));
+        return Err(format!("Il reste {} Go de mémoire libre, et la discussion en demande 2,5. Ferme un programme, puis réessaie.", format!("{:.1}", free as f64 / 1e9).replace('.', ",")));
     }
     CHAT.store(on, Ordering::SeqCst);
     blocking(move || {
@@ -807,7 +844,7 @@ mod tests {
     #[tokio::test]
     async fn nova_explique_un_refus() {
         let (app, mut talk) = (app(), Talk::default());
-        assert_eq!(talk.hear(&app, &heard("quantum")).await.unwrap().0, actions::NEEDS_NAV);
+        assert_eq!(talk.hear(&app, &heard("quantum_on")).await.unwrap().0, actions::NEEDS_NAV);
         if let Mode::Sim(sim) = &mut *app.0.lock().unwrap() {
             sim.aboard = false;
         }
@@ -835,6 +872,31 @@ mod tests {
         assert_eq!(flight_mode(&app), "SCM");
     }
 
+    /// Une seule touche lance et coupe le quantum : l'ordre ne doit jamais faire l'inverse.
+    #[tokio::test]
+    async fn le_quantum_ne_fait_jamais_l_inverse() {
+        let (app, mut talk) = (app(), Talk::default());
+        for (said, expected) in [
+            ("Coupe le quantum.", commands::NO_JUMP), ("Active le canton.", actions::NEEDS_NAV), ("Passe en nav.", "Je passe en navigation."), ("Passe en quantum.", "J'engage le quantum."),
+            ("Lance le quantum.", commands::JUMPING), ("Annule le saut.", "Je coupe le quantum."), ("Arrête le saut.", commands::NO_JUMP),
+        ] {
+            assert_eq!(talk.answer(&app, said.into(), None).await.reply, expected, "{said}");
+        }
+    }
+
+    /// Sans attendre l'IA, et sans jamais dire « c'est fait » pour rien.
+    #[tokio::test]
+    async fn nova_repond_seule_quand_elle_sait() {
+        let (app, mut talk) = (app(), Talk::default());
+        for (said, expected) in [
+            ("Éteint le moteur.", "Je coupe les propulseurs."), ("Appelle la TC.", "Je contacte la tour."), ("Largue les leurres.", commands::UNABLE), ("Coupe les moteurs et les boucliers.", commands::SEVERAL),
+            ("Il y a une boutique dans la station ?", commands::NO_SHOP), ("Il me reste combien de missiles ?", commands::NO_AMMO),
+        ] {
+            assert_eq!(talk.answer(&app, said.into(), None).await.reply, expected, "{said}");
+        }
+        assert!(commands::is_fixed(&talk.answer(&app, "Merci Nova !".into(), None).await.reply));
+    }
+
     #[tokio::test]
     async fn nova_demande_quand_elle_hesite() {
         let (app, mut talk) = (app(), Talk::default());
@@ -843,7 +905,7 @@ mod tests {
         assert!(asked.contains("Tu veux dire « mode scan »"), "{asked}");
         assert_eq!(talk.answer(&app, "Oui.".into(), None).await.reply, "Je passe en mode scan.");
         // Un ordre risqué mal entendu demande encore un accord.
-        assert_eq!(talk.answer(&app, "Ouvre les bordes.".into(), Some(heard("doors_open"))).await.reply, commands::SURE);
+        assert_eq!(talk.answer(&app, "Largue la cartaison.".into(), Some(heard("jettison"))).await.reply, commands::SURE);
         talk.answer(&app, "Annule.".into(), None).await;
         let contract = COMMANDS.iter().find(|c| c.phrases.contains(&"où en est mon contrat")).unwrap();
         let told = talk.answer(&app, "Ou en aimant contrats.".into(), Some(heard(contract.id))).await;
@@ -871,6 +933,10 @@ mod tests {
         brain::warm_up();
         println!("chargement IA {:?}", warm.elapsed());
         for said in [
+            "Appelle l'ATC.",
+            "Active le quantum.",
+            "Éteins le moteur.",
+            "Il y a quoi dans la station ?",
             "Salut Nova, comment tu vas aujourd'hui ?",
             "Tu peux sortir le train d'atterrissage s'il te plaît ?",
             "Tu crois que j'ai assez de carburant pour continuer ?",
@@ -903,11 +969,13 @@ mod tests {
     #[tokio::test]
     #[ignore]
     async fn vrais_ordres() {
-        const SAID: [(&str, &str); 14] = [
+        const SAID: [(&str, &str); 24] = [
             ("Passe en mode scan.", "op_scan"), ("Mode scan.", "op_scan"), ("Active le scanner.", "op_scan"), ("Passe en mode analyse.", "op_scan"),
             ("Change le mode de vol.", "flight_mode"), ("Passe de SCM à NAV.", "nav"), ("Mets-toi en nav.", "nav"), ("Passe en mode combat.", "scm"),
             ("Passe aux armes.", "op_guns"), ("Envoie un ping.", "ping"), ("Balaie la zone.", "ping"), ("Éteins les feux.", "lights_off"),
             ("Sors le train.", "gear_down"), ("Scanne la cible.", "scan"),
+            ("Appelle l'ATC.", "atc"), ("Contacte la tour de contrôle.", "atc"), ("Active le quantum.", "quantum_on"), ("Passe en quantum.", "quantum_on"), ("Annule le saut.", "quantum_off"),
+            ("Éteins le moteur.", "thrusters_off"), ("Coupe les propulseurs.", "thrusters_off"), ("Baisse les boucliers.", "shields_off"), ("Désactive les armes.", "weapons_off"), ("Range le train.", "gear_up"),
         ];
         let mut times = Vec::new();
         let mut good = 0;

@@ -2,7 +2,6 @@
 
 use std::time::Duration;
 
-use copilot_core::commands;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use crate::tts;
@@ -30,15 +29,6 @@ pub struct Voice {
     pub id: String,
     pub name: String,
     pub french: bool,
-}
-
-/// Le moteur réellement utilisé : une phrase qui contient des données de jeu reste sur ce PC.
-pub fn route(engine: Engine, text: &str) -> Engine {
-    if engine == Engine::Elevenlabs && !commands::is_fixed(text) {
-        if tts::present() { Engine::Nova } else { Engine::Windows }
-    } else {
-        engine
-    }
 }
 
 fn agent(seconds: u64) -> ureq::Agent {
@@ -168,21 +158,26 @@ pub fn say(engine: Engine, voice: &str, text: &str, key: Option<&str>) -> Result
             if voice.is_empty() || !voice.bytes().all(|b| b.is_ascii_alphanumeric()) {
                 return Err("Choisis d'abord une voix ElevenLabs.".into());
             }
-            let call = |model: &str| {
-                agent(30)
-                    .post(format!("{ELEVEN}/v1/text-to-speech/{voice}?output_format=mp3_44100_64"))
-                    .header("xi-api-key", key)
-                    .send_json(json!({ "text": text, "model_id": model, "language_code": "fr" }))
-            };
-            // Certaines voix n'acceptent pas le modèle le plus récent.
-            let mut response = match call("eleven_v4_turbo") {
-                Err(ureq::Error::StatusCode(400 | 422)) => call("eleven_flash_v2_5"),
-                other => other,
-            }
-            .map_err(eleven_error)?;
-            response.body_mut().with_config().limit(MAX_AUDIO).read_to_vec().map_err(eleven_error)
+            say_eleven(ELEVEN, voice, text, key)
         }
     }
+}
+
+/// Envoie la phrase à dire, la clé et le nom de la voix. Rien d'autre : ni données brutes du jeu, ni son du micro, ni phrase secrète.
+fn say_eleven(server: &str, voice: &str, text: &str, key: &str) -> Result<Vec<u8>, String> {
+    let call = |model: &str| {
+        agent(30)
+            .post(format!("{server}/v1/text-to-speech/{voice}?output_format=mp3_44100_64"))
+            .header("xi-api-key", key)
+            .send_json(json!({ "text": text, "model_id": model, "language_code": "fr" }))
+    };
+    // Certaines voix n'acceptent pas le modèle le plus récent.
+    let mut response = match call("eleven_v4_turbo") {
+        Err(ureq::Error::StatusCode(400 | 422)) => call("eleven_flash_v2_5"),
+        other => other,
+    }
+    .map_err(eleven_error)?;
+    response.body_mut().with_config().limit(MAX_AUDIO).read_to_vec().map_err(eleven_error)
 }
 
 fn say_windows(voice: &str, text: &str) -> windows::core::Result<Vec<u8>> {
@@ -211,11 +206,37 @@ fn say_windows(voice: &str, text: &str) -> windows::core::Result<Vec<u8>> {
 mod tests {
     use super::*;
 
+    /// Un faux ElevenLabs sur ce PC note tout ce qu'il reçoit : la phrase, la clé et la voix, rien de plus.
     #[test]
-    fn les_donnees_de_jeu_ne_partent_jamais_vers_elevenlabs() {
-        assert_ne!(route(Engine::Elevenlabs, "Bouclier droit à 38 %."), Engine::Elevenlabs);
-        assert_eq!(route(Engine::Elevenlabs, "Je sors le train."), Engine::Elevenlabs);
-        assert_eq!(route(Engine::Voicebox, "Bouclier droit à 38 %."), Engine::Voicebox);
+    fn elevenlabs_ne_recoit_que_la_phrase_a_dire() {
+        use std::io::{Read, Write};
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("http://{}", server.local_addr().unwrap());
+        let seen = std::thread::spawn(move || {
+            let (mut link, _) = server.accept().unwrap();
+            let (mut got, mut part) = (Vec::new(), [0; 4096]);
+            loop {
+                let n = link.read(&mut part).unwrap();
+                got.extend(&part[..n]);
+                let text = String::from_utf8_lossy(&got).into_owned();
+                if n == 0 || text.split_once("\r\n\r\n").is_some_and(|(_, body)| body.contains('}')) {
+                    link.write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 3\r\n\r\nmp3").unwrap();
+                    return text;
+                }
+            }
+        });
+        assert_eq!(say_eleven(&address, "voix1", "Bouclier droit à 38 %.", "cle").unwrap(), b"mp3");
+        let seen = seen.join().unwrap();
+        let (head, body) = seen.split_once("\r\n\r\n").unwrap();
+        let start = body.find('{').unwrap();
+        let sent: Value = serde_json::from_str(&body[start..=body.rfind('}').unwrap()]).unwrap();
+        assert_eq!(sent, json!({ "text": "Bouclier droit à 38 %.", "model_id": "eleven_v4_turbo", "language_code": "fr" }));
+        let mut lines = head.lines();
+        assert_eq!(lines.next(), Some("POST /v1/text-to-speech/voix1?output_format=mp3_44100_64 HTTP/1.1"));
+        for line in lines {
+            let name = line.split(':').next().unwrap().to_lowercase();
+            assert!(["host", "xi-api-key", "content-type", "content-length", "transfer-encoding", "user-agent", "accept", "accept-encoding"].contains(&name.as_str()), "{line}");
+        }
     }
 
     #[test]

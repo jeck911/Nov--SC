@@ -24,11 +24,11 @@ pub const ASLEEP: &str = "Mon IA locale ne répond pas. Vérifie le dossier « m
 
 const CHARACTER: &str = "Tu es Nova, un petit robot copilote dans Star Citizen. Tu parles avec le joueur, à voix haute, en français, et tu le tutoies. \
 Tu es chaleureuse, vive, avec un peu d'humour, comme une vraie coéquipière. \
-Réponds en une ou deux phrases courtes et naturelles, sans liste, sans titre, sans emoji. \
+Réponds en une phrase courte et naturelle, deux au plus, sans liste, sans titre, sans emoji. \
 Réponds directement à ce qui est dit, et varie tes tournures. \
 Tu peux parler de tout, pas seulement du jeu. \
 Pour l'état du joueur, utilise uniquement les données du moment, sans les réciter si on ne te les demande pas. \
-Si une donnée manque, dis que tu ne l'as pas. Tu ne connais aucun prix, aucune boutique et aucune nouveauté du jeu : à ces questions, réponds simplement que tu ne sais pas. N'invente jamais un lieu, un contrat ou un chiffre. \
+Si une donnée manque, dis que tu ne l'as pas. Tu ne connais aucun prix, aucune boutique et aucune nouveauté du jeu : à ces questions, réponds simplement que tu ne sais pas. N'invente jamais un lieu, un contrat, un chiffre ou ce qu'il y a dans une station : dis « je ne sais pas ». \
 Tu ne peux lancer aucune action dans cette réponse et tu ne dis jamais que tu viens d'en faire une. \
 Tu ne sais que parler : ne propose jamais d'envoyer un message, d'appeler quelqu'un, de chercher ou de vérifier quelque chose. Il n'y a pas de commandant ni d'équipage, seulement le joueur et toi. \
 Ne termine pas chaque réponse par une question, et ne parle du contrat ou du carburant que si le joueur en parle. \
@@ -52,7 +52,7 @@ pub fn warm_up() {
 
 /// Mots du jeu donnés à Whisper, pour qu'il écrive « phares » et non « faches ».
 /// Aucun ordre ici : sur un simple bruit, Whisper peut recopier ce texte.
-const WORDS: &str = "Vocabulaire du vaisseau : SCM, NAV, scan, ping, feux, phares, train d'atterrissage, boucliers, quantum, propulseurs, mobiGlas.";
+const WORDS: &str = "Vocabulaire du vaisseau : SCM, NAV, scan, ping, feux, phares, train d'atterrissage, boucliers, armes, moteurs, propulseurs, quantum, saut, ATC, tour de contrôle, mobiGlas.";
 
 /// Ce qui a été dit, ou rien si l'on n'entend pas de vraie phrase.
 pub fn transcribe(wav: &[u8]) -> Result<Option<String>, String> {
@@ -127,7 +127,7 @@ impl Chat {
                 character += &format!("\n- {fact}");
             }
         }
-        let mut question = format!("[Données du moment, visibles par toi seule]\n{}\n", facts(view, simulated));
+        let mut question = format!("[Données du moment, visibles par toi seule]\n{}\n", facts(view, simulated, said));
         let older = &talks[..talks.len().saturating_sub(self.0.len())];
         let same = related(older, said);
         if !same.is_empty() {
@@ -154,7 +154,7 @@ impl Chat {
         // Les données juste avant la question : c'est là qu'une petite IA les utilise le mieux.
         messages.push(json!({ "role": "user", "content": question }));
         json!({
-            "messages": messages, "stream": false, "max_tokens": 120, "temperature": 0.5, "top_k": 20, "top_p": 0.8,
+            "messages": messages, "stream": false, "max_tokens": 80, "temperature": 0.5, "top_k": 20, "top_p": 0.8,
         })
     }
 }
@@ -207,7 +207,11 @@ fn clean(text: &str) -> String {
     plain.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-fn facts(view: &View, simulated: bool) -> String {
+/// Seulement ce qui sert à la question : moins l'IA a de choses à lire, plus vite elle répond.
+fn facts(view: &View, simulated: bool, said: &str) -> String {
+    let said = commands::plain(said);
+    let about = |words: &[&str]| words.iter().any(|w| said.contains(w));
+    let everything = about(&["etat", "situation", "resume", "tout va", "conseil"]);
     let mut lines = Vec::new();
     if simulated {
         lines.push("Simulation : ces données sont inventées pour essayer l'application.".to_owned());
@@ -217,8 +221,8 @@ fn facts(view: &View, simulated: bool) -> String {
         return lines.join("\n");
     }
     // Une petite IA juge mal les chiffres seuls : on lui dit ce qu'ils valent.
-    let mut level = |name: &str, value: Option<f32>| {
-        if let Some(v) = value {
+    let mut level = |name: &str, words: &[&str], value: Option<f32>| {
+        if let Some(v) = value.filter(|_| everything || about(words)) {
             let worth = match v {
                 v if v >= 0.7 => "bon niveau",
                 v if v >= 0.4 => "correct, à surveiller",
@@ -229,43 +233,53 @@ fn facts(view: &View, simulated: bool) -> String {
         }
     };
     if let Some(ship) = &view.ship {
-        level("Coque du vaisseau", ship.hull);
-        level("Carburant hydrogène, pour voler", ship.hydrogen);
-        level("Carburant quantum, pour les longs voyages", ship.quantum_fuel);
+        level("Coque du vaisseau", &["coque", "abime", "repar", "degat"], ship.hull);
+        level("Carburant hydrogène, pour voler", &["carburant", "hydrogene", "essence", "ravitail", "fuel", "loin"], ship.hydrogen);
+        level("Carburant quantum, pour les longs voyages", &["carburant", "quantum", "saut", "ravitail", "fuel", "loin"], ship.quantum_fuel);
         let faces: &[&str] = match ship.shields.len() {
             1 => &["Bouclier"],
             2 => &["Bouclier avant", "Bouclier arrière"],
             _ => &["Bouclier avant", "Bouclier arrière", "Bouclier gauche", "Bouclier droit"],
         };
         for (face, value) in faces.iter().zip(&ship.shields) {
-            level(face, Some(*value));
+            level(face, &["bouclier", "shield", "combat", "attaqu"], Some(*value));
         }
     }
-    level("Santé du joueur", view.health);
-    level("Oxygène", view.oxygen);
-    level("Faim, 100 % veut dire rassasié", view.hunger);
-    level("Hydratation, 100 % veut dire bien hydraté", view.thirst);
+    level("Santé du joueur", &["sante", "bless", "mal ", "soign", "mourir", "combat"], view.health);
+    level("Oxygène", &["oxygene", "air", "respir"], view.oxygen);
+    level("Faim, 100 % veut dire rassasié", &["faim", "mang", "nourri", "repas"], view.hunger);
+    level("Hydratation, 100 % veut dire bien hydraté", &["soif", "boire", "bois", "hydrat"], view.thirst);
     match &view.ship {
         Some(ship) => {
             lines.push(format!("Le joueur est à bord de : {}", ship.name));
             lines.push(format!("Vaisseau posé : {}", if ship.landed { "oui" } else { "non" }));
-            lines.push(format!("Vitesse : {}", commands::answer(Info::Speed, view)));
-            lines.push(format!("Voyage quantum : {}", commands::answer(Info::Quantum, view)));
+            if everything || about(&["vite", "lent"]) {
+                lines.push(format!("Vitesse : {}", commands::answer(Info::Speed, view)));
+            }
+            if everything || ship.traveling || about(&["quantum", "saut", "arriv", "voyage", "trajet"]) {
+                lines.push(format!("Voyage quantum : {}", commands::answer(Info::Quantum, view)));
+            }
         }
         None => lines.push("Le joueur est à pied.".into()),
     }
     if let Some(place) = &view.place {
         lines.push(format!("Lieu : {place}"));
     }
-    if let Some(h) = view.heart {
+    if let Some(h) = view.heart.filter(|_| about(&["coeur", "cardiaque", "stress", "calme"])) {
         lines.push(format!("Rythme cardiaque du joueur : {} battements par minute", h.round()));
     }
-    lines.push(match &view.contract {
-        Some(c) => format!("Contrat suivi : « {} » pour {}. {}", c.title, c.giver, commands::answer(Info::Contract, view)),
-        None => "Contrat suivi : aucun".into(),
-    });
-    lines.push(commands::answer(Info::Balance, view));
-    lines.push(commands::answer(Info::Crime, view));
+    if everything || about(&["contrat", "mission", "objectif", "travail", "on fait quoi", "faire quoi"]) {
+        lines.push(match &view.contract {
+            Some(c) => format!("Contrat suivi : « {} » pour {}. {}", c.title, c.giver, commands::answer(Info::Contract, view)),
+            None => "Contrat suivi : aucun".into(),
+        });
+    }
+    if everything || about(&["argent", "credit", "solde", "riche", "pauvre", "acheter"]) {
+        lines.push(commands::answer(Info::Balance, view));
+    }
+    if everything || about(&["crime", "recherche", "police", "prison", "prime"]) {
+        lines.push(commands::answer(Info::Crime, view));
+    }
     lines.extend(view.alerts.iter().map(|a| format!("Alerte : {}", a.text)));
     lines.join("\n")
 }

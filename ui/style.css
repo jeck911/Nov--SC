@@ -45,8 +45,10 @@ main{flex:1;min-height:0;display:grid;gap:14px;grid-template-columns:250px minma
 #picture{gap:0;padding:10px;align-items:center;background:radial-gradient(circle at 50% 44%,rgb(24 120 190/.35),transparent 62%),var(--panel)}
 #picture{position:relative}
 #ship-art{flex:1;min-height:0;width:100%}
-#community{position:absolute;left:12px;bottom:68px}
-#marks{flex:none;text-wrap:balance;margin:4px 0 0;font-size:13.4px;line-height:1.25;text-align:center;color:var(--dim)}
+#credit{display:flex;align-items:center;gap:10px;width:290px}
+#marks{flex:1;margin:0;font-size:13.4px;line-height:1.2;text-align:right;color:var(--dim)}
+#community{flex:none}
+#nova #community{width:72px}
 .foot #ship-art,.ship #body,.ship #sweep{display:none}
 #body{flex:1;min-height:0;width:100%;display:grid;grid-template-rows:minmax(0,1fr);grid-template-columns:1fr minmax(0,1.2fr) 1fr}
 .figure{min-height:0;position:relative}.figure svg{position:absolute;width:100%;height:100%}
@@ -114,6 +116,7 @@ h1{font-size:30px;font-weight:600;line-height:1.15;max-width:100%;white-space:no
 #zone.orange #zone-main{background:#4a2410}
 #zone.rouge #zone-main{background:#8c1226;color:#fff;font-size:26px}
 #zone-more{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 18px;list-style:none;font-size:15px}
+#zone.voyage.rouge #zone-more{font-size:18px;font-weight:600}
 #zone-more li{color:var(--tone)}#zone-more li::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--tone);margin-right:7px}
 #zone-trip{border:1px solid var(--ice);border-radius:10px;padding:8px 14px;background:rgb(3 14 28/.72)}
 #trip-to{color:var(--dim);font-size:17px}
@@ -127,7 +130,7 @@ h1{font-size:30px;font-weight:600;line-height:1.15;max-width:100%;white-space:no
 #binds li{display:flex;justify-content:space-between;align-items:center;border:1px solid var(--edge);border-radius:10px;padding-left:14px;background:var(--bg)}
 #binds button{width:46px;padding:0;color:var(--dim)}#binds button:hover{color:#ff6b7b}
 #voice .actions+.actions{margin-top:10px}#voice h3+p{margin-bottom:10px}#keep-text{min-height:22px;margin:8px 0 14px}
-#nova{flex:none;display:grid;grid-template-columns:126px minmax(0,1fr) auto auto;gap:20px;align-items:center;height:118px;padding:4px 20px}
+#nova{flex:none;display:grid;grid-template-columns:126px minmax(0,1fr) auto auto auto;gap:18px;align-items:center;height:118px;padding:4px 20px}
 #nova.urgent{border-color:var(--hot);background:linear-gradient(90deg,#6b3214,transparent 60%),var(--panel)}
 #nova img{width:122px;height:auto;display:block}
 #nova.talking img{animation:talk .5s ease-in-out infinite alternate}
@@ -140,7 +143,7 @@ h1{font-size:30px;font-weight:600;line-height:1.15;max-width:100%;white-space:no
 #mute .off,#mute[aria-pressed=true] .on{display:none}#mute[aria-pressed=true] .off{display:inline}
 #mute[aria-pressed=true]{color:var(--hot)}
 #volume{flex:1;height:44px;accent-color:var(--ice);cursor:pointer}
-#mic{display:flex;align-items:center;gap:20px;border:1.5px solid var(--edge);border-radius:30px;padding:7px 28px;background:var(--fill)}
+#mic{display:flex;align-items:center;gap:14px;border:1.5px solid var(--edge);border-radius:30px;padding:7px 20px;background:var(--fill)}
 #mic:hover{border-color:var(--ice)}
 #mic[aria-pressed=true]{border-color:var(--ice);background:#0e4a72;box-shadow:0 0 26px rgb(53 214 255/.55)}
 #mic b,#mic small{display:block;text-align:center}
@@ -183,5 +186,8 @@ dialog ol{margin:0 0 18px;padding-left:22px;color:var(--dim);line-height:1.6}
 #update{display:flex;align-items:center;gap:14px;margin:0 0 14px}#update button{flex:none;background:var(--fill)}#update button:hover{background:var(--on)}
 #voice,#about{max-height:94vh;overflow-y:auto}
 /* Petites fenêtres : la place va au texte de Nova et au personnage. */
-@media(max-width:1200px){#mic .wave{display:none}#nova{gap:14px}#says{font-size:19px}}
+@media(max-width:1200px){#mic .wave{display:none}#mic{padding:7px 16px}#nova{gap:12px}#sound{width:120px}#credit{width:250px;gap:8px}#nova #community{width:62px;height:62px}#says{font-size:19px}}
 @media(max-height:820px){.dials svg{width:104px;height:92px}.dials strong{font-size:21px;margin-top:-11px}}
+
+#online ul{margin:12px 0}#online li{margin:6px 0}#online .actions{margin-top:18px}#online-note{margin:10px 0 0;font-size:14px}#voice-box{margin-bottom:14px}#arms-rest{margin:0}.rows strong.dim{color:var(--dim);font-weight:400}
+#news{flex:none;display:flex;align-items:center;gap:12px;padding:6px 6px 6px 16px;border:1px solid var(--ice);border-radius:10px;background:var(--on)}#news span{flex:1;font-weight:600}#news button{min-height:38px;border-color:var(--ice)}#news .go{background:var(--ice);color:var(--bg);font-weight:600}

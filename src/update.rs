@@ -1,4 +1,4 @@
-//! La mise à jour depuis GitHub. Rien n'est cherché tout seul : seulement quand le joueur clique.
+//! La mise à jour depuis GitHub. Nova regarde au démarrage si une version existe ; rien ne se télécharge sans un clic du joueur.
 //! L'installateur vient toujours du même dépôt, et son empreinte est vérifiée avant de le lancer.
 
 use std::{process::Command, time::Duration};

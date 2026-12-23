@@ -116,6 +116,9 @@ const prefs = { engine: 'windows', alerts: true, voice: {}, volume: 1, muted: fa
 prefs.binds ??= prefs.bind ? [prefs.bind] : [];
 delete prefs.bind;
 const save = () => localStorage.setItem('voix', JSON.stringify(prefs));
+// ElevenLabs était déjà choisi avant l'avertissement : la voix incluse parle en attendant l'accord.
+const askOnline = prefs.engine === 'elevenlabs' && !prefs.online;
+if (askOnline) { prefs.engine = 'nova'; save(); }
 let warned = false;
 let welcoming = true, waiting = false;
 function askPhrase() {
@@ -125,9 +128,11 @@ function askPhrase() {
 // Tant que tu n'as rien choisi, Nova prend sa voix intégrée dès qu'elle est téléchargée.
 async function preferLocal() {
   if (prefs.chosen && prefs.engine !== 'nova') return;
-  const kept = ['douce', 'vive', 'homme'].includes(prefs.voice.nova) ? prefs.voice.nova : 'douce';
-  try { await invoke('voices', { engine: 'nova', voice: kept }); prefs.engine = 'nova'; prefs.voice.nova = kept; prefs.chosen = true; save(); }
-  catch { /* Pas encore là : la voix de Windows en attendant. */ }
+  try {
+    const wanted = prefs.voice.nova ?? 'douce', list = await invoke('voices', { engine: 'nova', voice: wanted });
+    const kept = list.some(v => v.id === wanted) ? wanted : 'douce';
+    prefs.engine = 'nova'; prefs.voice.nova = kept; prefs.chosen = true; save();
+  } catch { /* Pas encore là : la voix de Windows en attendant. */ }
 }
 let playing = null, turn = 0, lastAlert = { key: '', at: 0 };
 
@@ -158,6 +163,10 @@ async function voiceOf(message) {
     const audio = await otherLocal(ask);
     if (audio) return audio;
     $('voice-error').textContent = String(error);
+    if (prefs.engine === 'elevenlabs') { // Sans Internet ou sans crédits : la voix incluse prend le relais.
+      const local = await invoke('speak', { engine: 'nova', voice: prefs.voice.nova ?? 'douce', text: message }).catch(() => null);
+      if (local) { if (!warned) { warned = true; say(`Voix incluse en secours. ${error}`, 'clin'); } return local; }
+    }
     if (prefs.engine === 'windows') return null;
     if (!warned) { warned = true; say(`Voix Windows en secours. ${error}`, 'clin'); }
     return ask('windows').catch(() => null); // Secours : la voix de Windows.
@@ -191,6 +200,7 @@ async function listVoices() {
   const engine = prefs.engine;
   $('key-box').hidden = engine !== 'elevenlabs';
   $('voice-box').hidden = engine === 'off';
+  $('online-note').hidden = engine !== 'elevenlabs';
   $('voice-error').textContent = '';
   $('voice-list').replaceChildren();
   if (engine === 'off') return;
@@ -293,14 +303,13 @@ function updateLine(el, a) { text(el, a.text.replace(/\.$/, '')); el.className =
 function drawZone(v, s) {
   const zone = $('zone');
   zone.hidden = v.session !== 'game';
-  const red = v.alerts[0]?.level === 'rouge', trip = !!s?.traveling && !red;
+  const trip = !!s?.traveling;
   const notes = v.note && !s?.traveling ? [{ id: 'note', text: v.note, level: 'bleu' }] : [];
   const list = [...v.alerts.map(a => ({ id: a.key, text: a.text, level: a.level })), ...notes];
   const main = trip ? null : list[0] ?? { text: 'Tout va bien', level: 'vert' };
+  // En voyage, le temps restant garde toujours la grande place : les alertes se lisent juste dessous.
   const under = (trip ? list : list.slice(1)).slice(0, 3);
-  // Une alerte rouge prend la grande place, mais le voyage reste lisible dessous.
-  if (s?.traveling && red) under.unshift({ id: 'trip', text: `Arrivée dans ${eta(s.eta)}, ${metres(s.distance)}`, level: 'bleu' });
-  zone.className = main?.level ?? 'voyage';
+  zone.className = main?.level ?? `voyage ${list[0]?.level ?? ''}`;
   $('zone-main').hidden = trip;
   $('zone-trip').hidden = !trip;
   text($('zone-main'), main?.text.replace(/\.$/, '') ?? '');
@@ -340,7 +349,9 @@ function render({ link, view: v }) {
     { name: 'Altitude', value: metres(s?.altitude) }], makeFact, updateFact);
   $('p-arms').hidden = !ship;
   text($('group'), s?.group === 'All Weapons' ? 'Toutes les armes' : s?.group ?? '');
-  fill($('arms'), (s?.weapons ?? []).map(a => ({ name: a.count > 1 ? `${a.count} × ${a.name}` : a.name, value: a.ready === a.count ? 'Prêt' : a.ready ? `${a.ready} sur ${a.count}` : 'Pas prêt', tone: a.ready === a.count ? 'good' : 'warn' })), makeFact, updateFact);
+  fill($('arms'), (s?.weapons ?? []).map(a => ({ name: a.count > 1 ? `${a.count} × ${a.name}` : a.name, value: s.weapons_rest ? 'Coupé' : a.ready === a.count ? 'Prêt' : a.ready ? `${a.ready} sur ${a.count}` : 'Pas prêt', tone: s.weapons_rest ? 'dim' : a.ready === a.count ? 'good' : 'warn' })), makeFact, updateFact);
+  const rest = { armistice: 'Coupées : zone d\'armistice', nav: 'Coupées en NAV' }[s?.weapons_rest];
+  $('arms-rest').hidden = !rest; text($('arms-rest'), rest ?? '');
   fill($('fight'), [{ name: 'Mode', value: s?.mode || NONE }, { name: 'Tir', value: s?.staggered == null ? NONE : s.staggered ? 'Alterné' : 'Groupé' },
     { name: 'Leurres', value: num(s?.decoys) }, { name: 'Brouillage', value: num(s?.noise) }], makeFact, updateFact);
   fill($('tanks'), [{ name: 'Coque', value: s?.hull }, { name: 'Hydrogène', value: s?.hydrogen, note: s?.engines_off && s.hydrogen == null ? 'Moteurs éteints' : null }, { name: 'Quantum', value: s?.quantum_fuel, note: s?.engines_off && s.quantum_fuel == null ? 'Moteurs éteints' : null }], makeBar, updateBar);
@@ -352,7 +363,9 @@ function render({ link, view: v }) {
   $('faults').className = !faults ? '' : !faults.length ? 'good' : faults.some(f => f.major) ? 'bad' : 'warn';
   $('assists-row').hidden = !s?.assists_off.length;
   text($('assists'), s?.assists_off.join(', ') ?? '');
-  const off = s?.systems && SYSTEMS.filter((_, i) => !s.systems[i]);
+  // Coupé par le jeu : c'est normal, donc ni orange ni compté comme éteint.
+  const normal = [!!s?.weapons_rest, !!s?.traveling, !!s?.shields_rest];
+  const off = s?.systems && SYSTEMS.filter((_, i) => !s.systems[i] && !normal[i]);
   text($('systems'), !off ? NONE : !off.length ? 'Tous allumés' : off.length === SYSTEMS.length ? 'Tous éteints' : `Éteint : ${off.join(', ')}`);
   $('systems').className = !off ? '' : off.length ? 'warn' : 'good';
   fill($('dials-l'), [{ id: 'health', name: 'Santé', value: v.health }, { id: 'oxygen', name: 'Oxygène', value: v.oxygen }], makeDial, updateDial);
@@ -516,7 +529,7 @@ let found = null;
 const drawUpdate = message => {
   $('update-go').disabled = false;
   $('update-go').textContent = found ? 'Installer et redémarrer' : 'Chercher une mise à jour';
-  $('update-text').textContent = message ?? 'Nova prend la nouvelle version sur GitHub, seulement quand tu cliques.';
+  $('update-text').textContent = message ?? 'Nova regarde sur GitHub à chaque démarrage. Rien ne s\'installe sans ton clic.';
 };
 $('update-go').addEventListener('click', async () => {
   $('update-go').disabled = true;
@@ -527,11 +540,34 @@ $('update-go').addEventListener('click', async () => {
     drawUpdate(found ? `Version ${found.version} disponible, ${num(found.size / 1e6)} Mo. Tes réglages et tes modèles sont gardés.` : 'Tu as déjà la dernière version.');
   } catch (error) { found = null; drawUpdate(String(error)); }
 });
-listen('update', ({ payload }) => { $('update-text').textContent = payload < 1 ? `Téléchargement : ${Math.round(payload * 100)} %` : 'Installation, Nova va redémarrer…'; });
+// Au démarrage, un bandeau prévient s'il existe une nouvelle version. Sans Internet, Nova n'en dit rien.
+let fresh = null;
+invoke('update_check').then(next => {
+  if (!next) return;
+  fresh = next;
+  $('news-text').textContent = `Nova ${next.version} est disponible (${num(next.size / 1e6)} Mo). Tes réglages et tes modèles sont gardés.`;
+  $('news').hidden = false;
+}, () => {});
+$('news-later').addEventListener('click', () => { $('news').hidden = true; });
+$('news-go').addEventListener('click', async () => {
+  $('news-go').disabled = true; $('news-later').disabled = true;
+  $('news-text').textContent = 'Téléchargement…';
+  try { await invoke('update_install'); }
+  catch (error) { $('news-text').textContent = String(error); $('news-go').disabled = false; $('news-later').disabled = false; }
+});
+listen('update', ({ payload }) => {
+  if (fresh) $('news-text').textContent = payload < 1 ? `Téléchargement : ${Math.round(payload * 100)} %` : 'Installation, Nova va redémarrer…'; $('update-text').textContent = payload < 1 ? `Téléchargement : ${Math.round(payload * 100)} %` : 'Installation, Nova va redémarrer…'; });
 $('about-close').addEventListener('click', () => $('about').close());
 for (const what of ['discord', 'licences']) $('about-' + what).addEventListener('click', () => invoke('open', { what }).catch(error => { $('about-error').textContent = String(error); }));
 $('voice-close').addEventListener('click', () => $('voice').close());
-$('engine').addEventListener('change', () => { prefs.engine = $('engine').value; prefs.chosen = true; save(); listVoices(); });
+$('engine').addEventListener('change', () => {
+  if ($('engine').value === 'elevenlabs' && !prefs.online) { $('online').showModal(); return; }
+  prefs.engine = $('engine').value; prefs.chosen = true; save(); listVoices();
+});
+// ElevenLabs : rien ne part avant « J'accepte ». Refuser garde la voix d'avant.
+$('online-yes').addEventListener('click', () => { prefs.online = true; prefs.engine = 'elevenlabs'; prefs.chosen = true; save(); $('online').close(); listVoices(); });
+$('online-no').addEventListener('click', () => $('online').close());
+$('online').addEventListener('close', () => { $('engine').value = prefs.engine; });
 $('voice-list').addEventListener('change', () => { prefs.voice[prefs.engine] = $('voice-list').value; save(); });
 $('alerts').addEventListener('change', () => { prefs.alerts = $('alerts').checked; save(); });
 $('voice-test').addEventListener('click', () => { $('voice-error').textContent = ''; speak('Bonjour, tout est prêt.'); });
@@ -562,6 +598,7 @@ function offer(bytes, chat) {
   $('models-go').textContent = 'Télécharger'; $('models-go').hidden = false; $('models-later').textContent = 'Plus tard';
   $('models').showModal();
 }
+if (askOnline) $('online').showModal();
 invoke('models_missing', { chat: false }).then(bytes => {
   welcoming = bytes > 0;
   if (!bytes) { if (waiting) askPhrase(); return; }

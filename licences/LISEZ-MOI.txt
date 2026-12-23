@@ -10,6 +10,13 @@ Ce que Nova utilise :
 - Pocket TTS de Kyutai (voix ; programme MIT, modèle français CC BY 4.0) :
   dossier « moteurs/voix ». Les trois voix de Nova sont inventées, créées avec
   Qwen3-TTS (Apache 2.0).
+- Estelle et Théo : voix publiées par Kyutai, domaine public (CC0).
+  https://huggingface.co/kyutai/tts-voices
+- Camille, Louise, Juliette, Manon, Marc, Antoine et Julien : lectures du jeu de
+  données CML-TTS, transformées en voix pour Nova. Licence CC BY 4.0.
+  https://huggingface.co/datasets/ylacombe/cml-tts
+  https://creativecommons.org/licenses/by/4.0/
+  Ces prénoms sont inventés. Ces personnes n'approuvent pas Nova.
 - Qwen3 4B (IA, Apache 2.0) et llama.cpp (MIT) : dossier « moteurs/ia ».
 - Whisper et whisper.cpp (écoute, MIT) : dossier « moteurs/ecoute ».
 - Bibliothèques Rust : « Bibliotheques Rust.txt ».

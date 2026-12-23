@@ -1,4 +1,4 @@
-//! La voix intégrée : Pocket TTS de Kyutai, en français, sur le processeur, avec les trois voix de Nova.
+//! La voix intégrée : Pocket TTS de Kyutai, en français, sur le processeur, avec les voix de Nova et neuf voix françaises.
 
 use std::{
     fs,
@@ -10,7 +10,11 @@ use std::{
 
 use crate::motors;
 
-pub const VOICES: [(&str, &str); 3] = [("douce", "Nova douce"), ("vive", "Nova vive"), ("homme", "Nova homme")];
+pub const VOICES: [(&str, &str); 12] = [
+    ("douce", "Nova douce"), ("vive", "Nova vive"), ("homme", "Nova homme"),
+    ("femme-a", "Estelle, femme"), ("femme-c", "Camille, femme"), ("femme-d", "Louise, femme"), ("femme-e", "Juliette, femme"), ("femme-f", "Manon, femme"),
+    ("homme-a", "Théo, homme"), ("homme-d", "Marc, homme"), ("homme-e", "Antoine, homme"), ("homme-f", "Julien, homme"),
+];
 const DEFAULT: &str = VOICES[0].0;
 const PROGRAM: &str = "pocket-tts.exe";
 const RATE: u32 = 24_000;

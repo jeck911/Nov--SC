@@ -48,7 +48,7 @@ pub struct Motor {
     folder: &'static str,
     program: &'static str,
     model: &'static str,
-    options: &'static [&'static str],
+    options: fn() -> &'static [&'static str],
     running: Mutex<Option<(Child, u16)>>,
 }
 
@@ -56,17 +56,30 @@ pub static MIND: Motor = Motor {
     folder: "ia",
     program: "llama-server.exe",
     model: "gguf",
-    // Sans réserve d'anciennes conversations (8 Go possibles), ni copie du modèle gardée en mémoire : 0,6 Go au lieu de 3,7.
-    options: &["--ctx-size", "4096", "--parallel", "1", "--no-webui", "--cache-ram", "0", "--load-mode", "none"],
+    options: mind_options,
     running: Mutex::new(None),
 };
 pub static EARS: Motor = Motor {
     folder: "ecoute",
     program: "whisper-server.exe",
     model: "bin",
-    options: &["--language", "fr"],
+    options: || &["--language", "fr"],
     running: Mutex::new(None),
 };
+
+/// Assez de mémoire libre pour la version rapide de l'IA (3,4 Go), l'écoute, et une marge pour le jeu.
+const ROOMY: u64 = 6_000_000_000;
+
+/// L'IA travaille sur le processeur : en jeu, la carte graphique est déjà pleine, et l'IA y attendait son tour 10 à 25 secondes.
+/// Sans réserve d'anciennes conversations (8 Go possibles).
+fn mind_options() -> &'static [&'static str] {
+    if free_memory() >= ROOMY {
+        &["--ctx-size", "4096", "--parallel", "1", "--no-webui", "--cache-ram", "0", "--device", "none", "--gpu-layers", "0", "--load-mode", "none"]
+    } else {
+        // Un peu plus lente, mais 0,9 Go seulement lui est réservé : Windows peut reprendre le reste pour le jeu.
+        &["--ctx-size", "4096", "--parallel", "1", "--no-webui", "--cache-ram", "0", "--device", "none", "--gpu-layers", "0", "--load-mode", "mmap", "--no-repack"]
+    }
+}
 
 impl Motor {
     /// Arrête le moteur et rend sa mémoire.
@@ -103,7 +116,7 @@ impl Motor {
             .current_dir(&folder)
             .arg("--model").arg(model)
             .args(["--threads", &threads().to_string()])
-            .args(self.options)
+            .args((self.options)())
             .env("LLAMA_API_KEY", secret());
         launch(command, self.program)
     }

@@ -10,7 +10,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use copilot_core::commands::{Kind, COMMANDS};
+use copilot_core::commands::{self, Kind, COMMANDS};
 use windows::{
     core::{Result, HSTRING},
     Foundation::{TimeSpan, TypedEventHandler},
@@ -382,12 +382,11 @@ fn open(notify: &Notify, understood: &Arc<AtomicBool>, ended: &Arc<AtomicBool>, 
     let recognizer = SpeechRecognizer::Create(&Language::CreateLanguage(&HSTRING::from("fr-FR"))?)?;
     for command in COMMANDS {
         // « Nova » est facultatif : le bouton suffit à montrer que tu lui parles.
-        let phrases: Vec<HSTRING> = command
-            .phrases
+        let phrases: Vec<HSTRING> = commands::ways(command)
             .iter()
             .flat_map(|p| match command.kind {
-                Kind::Wake => vec![HSTRING::from(*p)],
-                _ => vec![HSTRING::from(*p), HSTRING::from(format!("Nova {p}"))],
+                Kind::Wake => vec![HSTRING::from(p)],
+                _ => vec![HSTRING::from(p), HSTRING::from(format!("Nova {p}"))],
             })
             .collect();
         let list = windows_collections::IIterable::<HSTRING>::from(phrases);

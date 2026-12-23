@@ -21,6 +21,7 @@
     </div>
   </header>
 
+  <div id="news" role="status" hidden><span id="news-text"></span><button type="button" class="go" id="news-go">Installer et redémarrer</button><button type="button" id="news-later">Plus tard</button></div>
   <main>
     <div class="side" id="left"><section class="panel" id="p-short"><h2>Raccourcis</h2><div id="buttons"></div></section></div>
     <section class="panel" id="picture">
@@ -60,13 +61,11 @@
       <div id="vitals"></div>
       <i id="sweep" aria-hidden="true"></i>
       <h1 id="title">Nova</h1><p id="subtitle"></p>
-      <img id="community" src="logos/communaute.png" alt="Star Citizen, Made by the Community" width="72" height="72">
-      <p id="marks" lang="en">Star Citizen®, Roberts Space Industries® and Cloud Imperium® are registered trademarks of Cloud Imperium Rights LLC</p>
     </section>
     <div class="side" id="right">
       <section class="panel" id="p-flight"><h2>Vol</h2><div class="facts" id="facts"></div><div class="bars" id="tanks"></div></section>
       <section class="panel" id="p-ship"><h2>Vaisseau</h2><div class="row"><span class="dim">Portes</span><strong id="doors"></strong></div><div class="row"><span class="dim">Systèmes</span><strong id="systems"></strong></div><div class="row"><span class="dim">Pannes</span><strong id="faults"></strong></div><div class="row" id="assists-row"><span class="dim">Aides coupées</span><strong id="assists"></strong></div></section>
-      <section class="panel" id="p-arms"><h2>Armement <span id="group"></span></h2><div class="rows" id="arms"></div><div class="rows" id="fight"></div></section>
+      <section class="panel" id="p-arms"><h2>Armement <span id="group"></span></h2><p class="dim" id="arms-rest" hidden></p><div class="rows" id="arms"></div><div class="rows" id="fight"></div></section>
       <section class="panel" id="p-outside"><h2>Dehors</h2><p id="air"></p><div class="rows" id="outside"></div></section>
       <section class="panel" id="contract">
         <h2>Contrat suivi <span id="c-giver"></span></h2>
@@ -83,6 +82,7 @@
     <div><p id="says" aria-live="polite"></p><p id="heard"></p></div>
     <div id="sound"><button type="button" id="mute" aria-pressed="false" aria-label="Couper la voix de Nova" title="Couper la voix de Nova"><svg viewBox="0 0 24 24"><path d="M4 10v4h4l5 4V6L8 10z"/><path class="on" d="M16 9a4 4 0 0 1 0 6M18.500 6a8 8 0 0 1 0 12"/><path class="off" d="M17 9.500l5 5M22 9.500l-5 5"/></svg></button><input id="volume" type="range" min="0" max="100" step="5" aria-label="Volume de la voix de Nova"></div>
     <button id="mic" type="button" aria-pressed="false"><span class="wave" aria-hidden="true"></span><span><b id="mic-text">Maintiens pour parler</b><small id="mic-hint"></small></span><span class="wave" aria-hidden="true"></span></button>
+    <div id="credit"><p id="marks" lang="en">Star Citizen®, Roberts Space Industries® and Cloud Imperium® are registered trademarks of Cloud Imperium Rights LLC</p><img id="community" src="logos/communaute.png" alt="Star Citizen, Made by the Community" width="72" height="72"></div>
   </section>
 </div>
 
@@ -129,11 +129,11 @@
   <p class="dim">Projet non officiel et indépendant, ni approuvé ni pris en charge par Roberts Space Industries ou Cloud Imperium Games.</p>
   <h3>Ta vie privée</h3>
   <ul class="dim">
-    <li>Les données du jeu et ta voix restent sur ton PC. Le son du micro n'est jamais enregistré.</li>
+    <li>Les données brutes du jeu et ta voix restent sur ton PC. Le son du micro n'est jamais enregistré.</li>
     <li>Nova écrit sur ton PC, dans de simples fichiers texte, tes souvenirs, vos 50 derniers échanges et un journal de 1 000 lignes : ce qu'elle a entendu, compris et répondu, et les alertes. Tu peux les lire et les effacer dans Réglages.</li>
     <li>Le micro n'est ouvert que pendant que tu maintiens le bouton.</li>
     <li>Ta phrase secrète et ta clé ElevenLabs sont gardées dans le coffre de Windows, seulement si tu les enregistres.</li>
-    <li>Nova va sur Internet pour télécharger ses modèles une fois (Hugging Face), pour chercher une mise à jour sur GitHub quand tu cliques sur le bouton et, si tu choisis ElevenLabs, pour envoyer des phrases fixes sans donnée du jeu.</li>
+    <li>Nova va sur Internet pour télécharger ses modèles une fois (Hugging Face), pour regarder à chaque démarrage si une mise à jour existe sur GitHub (elle ne s'installe que si tu cliques) et, si tu choisis ElevenLabs et que tu l'acceptes, pour lui envoyer les phrases que Nova doit dire (elles peuvent contenir des infos de ta partie, comme « Bouclier droit à 38 % »), avec ta clé et la voix choisie. Les données brutes du jeu, le son de ton micro et ta phrase secrète ne lui sont jamais envoyés, ni les fichiers de ta mémoire et de ton journal.</li>
   </ul>
   <h3>Aide et questions</h3>
   <p class="dim">Pour un problème ou une question sur ta vie privée, écris sur le serveur Discord =SEPT= : discord.gg/9xQUyYUkmh</p>
@@ -145,7 +145,7 @@
 </dialog>
 <dialog id="voice" aria-labelledby="voice-title">
   <h2 id="voice-title">Réglages</h2>
-  <p class="dim">Maintiens le bouton, dis un ordre court comme « sors le train », puis relâche. Pour discuter librement, allume « Discussion » : elle demande 3 Go de mémoire libre et peut ralentir le jeu.</p>
+  <p class="dim">Maintiens le bouton, dis un ordre court comme « sors le train », puis relâche. Pour discuter librement, allume « Discussion » : elle demande 2,5 Go de mémoire libre et travaille sur le processeur, pas sur la carte graphique.</p>
   <h3>Boutons pour parler</h3>
   <ul id="binds"></ul>
   <div class="actions"><button type="button" id="bind">Ajouter un bouton</button></div>
@@ -161,9 +161,11 @@
   <div id="key-box">
     <label for="key">Clé ElevenLabs</label>
     <div class="actions"><input id="key" type="password" autocomplete="off" spellcheck="false" maxlength="200"><button type="button" id="key-save">Enregistrer</button></div>
-    <p class="dim">Seules des phrases fixes sont envoyées à ElevenLabs. Tout ce qui contient des données du jeu est lu sur ce PC. Pour effacer la clé, enregistre un champ vide.</p>
+    <p class="dim">Pour effacer la clé, enregistre un champ vide.</p>
   </div>
-  <div id="voice-box"><label for="voice-list">Voix</label><select id="voice-list"></select></div>
+  <div id="voice-box"><label for="voice-list">Voix</label><select id="voice-list"></select>
+    <div class="actions"><button type="button" id="voice-test">Écouter cette voix</button></div>
+    <p class="dim" id="online-note">ElevenLabs reçoit les phrases que Nova dit, jamais les données brutes du jeu ni ton micro. Chaque phrase utilise tes crédits.</p></div>
   <label class="check"><input id="alerts" type="checkbox"> Lire les alertes urgentes à voix haute</label>
   <p id="voice-error" role="alert"></p>
   <h3>Mémoire et journal</h3>
@@ -171,10 +173,21 @@
   <div class="actions"><button type="button" id="open-memoire">Ouvrir la mémoire</button><button type="button" class="wipe" id="wipe-memoire">Tout effacer</button></div>
   <div class="actions"><button type="button" id="open-journal">Ouvrir le journal</button><button type="button" class="wipe" id="wipe-journal">Effacer le journal</button></div>
   <p class="dim" id="keep-text" role="status"></p>
-  <div id="update"><button type="button" id="update-go">Chercher une mise à jour</button><p class="dim" id="update-text" aria-live="polite">Nova prend la nouvelle version sur GitHub, seulement quand tu cliques.</p></div>
+  <div id="update"><button type="button" id="update-go">Chercher une mise à jour</button><p class="dim" id="update-text" aria-live="polite">Nova regarde sur GitHub à chaque démarrage. Rien ne s'installe sans ton clic.</p></div>
   <p class="dim" id="delay" hidden></p>
   <details><summary>Ce que tu peux dire</summary><p id="phrases" class="dim"></p></details>
-  <div class="actions"><button type="button" class="main" id="voice-test">Écouter</button><button type="button" id="about-open">À propos</button><button type="button" id="voice-close">Fermer</button></div>
+  <div class="actions"><button type="button" id="about-open">À propos</button><button type="button" class="main" id="voice-close">Fermer</button></div>
+</dialog>
+<dialog id="online" aria-labelledby="online-title">
+  <h2 id="online-title">Avant d'activer ElevenLabs</h2>
+  <p>ElevenLabs est un service en ligne, indépendant de Nova et de CIG.</p>
+  <ul>
+    <li><b>Ce qui est envoyé :</b> les phrases que Nova doit dire. Elles peuvent contenir des infos de ta partie, comme « Bouclier droit à 38 % ».</li>
+    <li><b>Ce qui n'est jamais envoyé :</b> les données brutes du jeu, le son de ton micro, ta phrase secrète, ta mémoire et ton journal.</li>
+    <li><b>Crédits :</b> chaque phrase utilise les crédits de ton compte ElevenLabs.</li>
+  </ul>
+  <p>Tu peux revenir à une voix incluse, qui reste sur ton PC, à tout moment.</p>
+  <div class="actions"><button type="button" class="main" id="online-yes">J'accepte</button><button type="button" id="online-no">Annuler</button></div>
 </dialog>
 <script src="app.js"></script>
 </body>

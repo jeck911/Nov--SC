@@ -10,23 +10,23 @@ Copilote vocal gratuit et non officiel, compatible avec Star Citizen (Alpha 5.0)
 
 - **Elle affiche** l'état du vaisseau (boucliers par zone, pannes, armes, leurres, voyage quantum) ou du personnage, les alertes et le contrat suivi, grâce à la télémétrie officielle du jeu.
 - **Elle t'écoute** pendant que tu maintiens un bouton : clavier, souris, manette ou HOTAS.
-- **Elle agit seulement si tu le demandes**, par un bouton ou à voix haute, comme « sors le train d'atterrissage ». Les actions risquées demandent de dire « confirme ».
+- **Elle agit seulement si tu le demandes**, par un bouton ou à voix haute, comme « sors le train d'atterrissage ». Éjection, sortie d'urgence, autodestruction et largage demandent de dire « confirme ».
 - **Elle discute** avec une IA qui tourne sur ton PC. Cette IA ne peut lancer aucune action.
 
 ## Ses limites
 
 - Windows 10 ou 11, 64 bits.
-- Environ 0,8 Go de disque et 0,7 Go de mémoire pour la voix, mise en pause quand elle ne sert pas. La discussion libre est facultative et éteinte au départ : elle demande 3 Go de plus sur le disque et 3 Go de mémoire libre, et peut ralentir le jeu.
+- Environ 0,8 Go de disque et 0,7 Go de mémoire pour la voix, mise en pause quand elle ne sert pas. La discussion libre est facultative et éteinte au départ : elle demande 3 Go de plus sur le disque et 2,5 Go de mémoire libre (6 Go pour qu'elle soit plus rapide). Elle travaille sur le processeur, pas sur la carte graphique.
 - Le jeu ne donne ni les munitions ni les missiles restants, et ne permet pas à Nova de tirer, de choisir un missile ou de réparer.
 - L'IA est petite : elle peut mal comprendre ou se tromper sur le jeu.
 - Nova en est à ses débuts : elle n'a pas encore été essayée sur beaucoup de PC. Une mise à jour du jeu peut l'empêcher de marcher.
 
 ## Tes données
 
-- Les données du jeu et ta voix restent sur ton PC. Le son du micro n'est jamais enregistré.
+- Les données brutes du jeu et ta voix restent sur ton PC. Le son du micro n'est jamais enregistré.
 - Nova écrit sur ton PC, dans des fichiers texte, tes souvenirs, vos 50 derniers échanges et un journal de 1 000 lignes. Tu peux les lire et les effacer dans Réglages.
 - Ta phrase secrète et ta clé ElevenLabs sont gardées dans le coffre de Windows, seulement si tu les enregistres.
-- Nova va sur Internet pour télécharger ses modèles une fois (Hugging Face), pour chercher une mise à jour sur GitHub quand tu cliques sur le bouton, pour les composants Visual C++ s'ils manquent (Microsoft) et, si tu choisis ElevenLabs, pour envoyer des phrases fixes sans donnée du jeu.
+- Nova va sur Internet pour télécharger ses modèles une fois (Hugging Face), pour regarder à chaque démarrage si une mise à jour existe sur GitHub (elle ne s'installe que si tu cliques), pour les composants Visual C++ s'ils manquent (Microsoft) et, si tu choisis ElevenLabs et que tu l'acceptes, pour lui envoyer les phrases que Nova doit dire (elles peuvent contenir des infos de ta partie, comme « Bouclier droit à 38 % »), avec ta clé et la voix choisie. Les données brutes du jeu, le son de ton micro et ta phrase secrète ne lui sont jamais envoyés, ni les fichiers de ta mémoire et de ton journal.
 
 **Aide et vie privée :** serveur Discord =SEPT=, https://discord.gg/9xQUyYUkmh
 
@@ -42,7 +42,7 @@ Le mode simulé permet d'essayer Nova sans le jeu.
 
 ## Voix
 
-Nova a trois voix françaises intégrées, qui parlent sans Internet ni carte graphique : Nova douce, Nova vive et Nova homme. Ce sont des voix inventées, elles n'imitent personne. « Voix de Nova » propose aussi les voix de Windows, [Voicebox](https://voicebox.sh) et ElevenLabs avec ta propre clé. Le volume et le bouton muet sont sous Nova.
+Nova a douze voix françaises intégrées, qui parlent sans Internet ni carte graphique. Nova douce, Nova vive et Nova homme sont des voix inventées. Les neuf autres viennent de vraies personnes : Estelle et Théo de voix données au domaine public (CC0) et publiées par Kyutai, Camille, Louise, Juliette, Manon, Marc, Antoine et Julien de lectures du jeu de données CML-TTS (CC BY 4.0), transformées en voix pour Nova. Ces prénoms sont inventés, et ces personnes n'approuvent pas Nova. « Voix de Nova » propose aussi les voix de Windows, [Voicebox](https://voicebox.sh) et ElevenLabs avec ta propre clé : Nova dit alors tout avec cette voix, et reprend une voix incluse si Internet ou les crédits manquent. Le volume et le bouton muet sont sous Nova.
 
 ## Licences
 
@@ -52,7 +52,9 @@ Nova est gratuite et non commerciale. Elle utilise :
 |---|---|
 | SDK Star Citizen de Cloud Imperium Games, dans `sdk/` | [Star Citizen Developer Terms and Licence](sdk/LICENSE) |
 | [Pocket TTS](https://github.com/kyutai-labs/pocket-tts) de Kyutai (voix) | Programme MIT, modèle français CC BY 4.0, avec des usages interdits (voir les conditions de l'installateur) |
-| Qwen3-TTS (création des trois voix) | Apache 2.0 |
+| Qwen3-TTS (création des trois voix de Nova) | Apache 2.0 |
+| Voix [Estelle et Théo](https://huggingface.co/kyutai/tts-voices), publiées par Kyutai | CC0 |
+| Sept voix tirées de [CML-TTS](https://huggingface.co/datasets/ylacombe/cml-tts), modifiées | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | Qwen3 4B (IA) | Apache 2.0 |
 | Whisper, whisper.cpp, llama.cpp | MIT |
 | Bibliothèques Rust | [Liste et textes](licences/) |
@@ -82,7 +84,7 @@ Pour créer l'installateur :
 npx @tauri-apps/cli@2 build --config installateur/tauri.installateur.json
 ```
 
-Le dossier `moteurs/` n'est pas dans le dépôt. Il faut y mettre les programmes de llama.cpp (`ia`), whisper.cpp (`ecoute`) et Pocket TTS (`voix`), avec leurs licences, les réglages et les trois voix de Nova. L'installateur contient Nova et ces moteurs. Le modèle de la voix (0,7 Go) est téléchargé au premier lancement, ceux de la discussion (3 Go) seulement si on l'allume.
+Le dossier `moteurs/` n'est pas dans le dépôt. Il faut y mettre les programmes de llama.cpp (`ia`), whisper.cpp (`ecoute`) et Pocket TTS (`voix`), avec leurs licences, les réglages et les douze voix. L'installateur contient Nova et ces moteurs. Le modèle de la voix (0,7 Go) est téléchargé au premier lancement, ceux de la discussion (3 Go) seulement si on l'allume.
 
 ## Organisation
 

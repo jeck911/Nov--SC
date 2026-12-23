@@ -112,7 +112,8 @@ fn armes_pannes_et_aides_viennent_du_jeu() {
     assert_eq!(ship.assists_off, ["Vol couplé"]);
     assert_eq!((ship.mode, ship.traveling, ship.distance), ("Missiles", true, Some(5e9)));
     assert_eq!(ask(&frame, Info::Faults), "En panne : radar. Un peu abîmé : refroidissement.");
-    assert_eq!(ask(&frame, Info::Weapons), "Toutes tes armes sont prêtes à tirer.");
+    assert!(ship.weapons.iter().all(|a| a.ready == a.count));
+    assert_eq!(ask(&frame, Info::Weapons), "En navigation, les armes sont coupées. C'est normal.");
     assert_eq!(ask(&frame, Info::Quantum), "Arrivée dans 1 minute et 35 secondes.");
 }
 
@@ -175,8 +176,12 @@ fn chaque_phrase_ne_designe_qu_une_commande() {
 
 #[test]
 fn les_actions_dangereuses_demandent_une_confirmation() {
-    for id in ["eject", "destruct", "exit", "jettison", "power_off", "doors_open"] {
+    for id in ["eject", "destruct", "exit", "jettison"] {
         assert!(matches!(commands::find(id).unwrap().kind, Kind::Risky(_)), "{id}");
+    }
+    // Les ordres de tous les jours partent tout de suite.
+    for id in ["thrusters_off", "power_off", "shields_off", "doors_open"] {
+        assert!(matches!(commands::find(id).unwrap().kind, Kind::Act(_)), "{id}");
     }
 }
 
@@ -328,10 +333,11 @@ fn un_mot_presque_juste_suffit() {
         assert_eq!(id(said), Some(expected), "{said}");
     }
     // Jamais l'inverse de ce qui est demandé, et jamais une simple discussion.
-    for talk in ["Désactive la protection G.", "Coupe les alarmes de la maison.", "On passe une bonne soirée.", "Tu crois que je dois sortir le train ?", "N'allume pas les feux."] {
+    for talk in ["Coupe les alarmes de la maison.", "On passe une bonne soirée.", "Tu crois que je dois sortir le train ?", "N'allume pas les feux."] {
         assert_eq!(id(talk), None, "{talk}");
     }
-    assert!(!matches!(near("Désactive la stabilité."), Some(Near::Sure(_))));
+    assert_eq!(id("Désactive la stabilité."), Some("stable_off"));
+    assert_eq!(id("Désactive la protection G."), Some("gsafe_off"));
 }
 
 #[test]
@@ -375,4 +381,37 @@ fn des_mots_deformes_font_poser_la_question() {
     ] {
         assert!(spoken(talk).is_none() && near(talk).is_none(), "{talk}");
     }
+}
+
+/// Zone d'armistice, navigation et voyage quantum : le jeu coupe des systèmes, rien n'est en panne.
+#[test]
+fn ce_que_le_jeu_coupe_n_est_pas_une_panne() {
+    use sc_telemetry_proto::v1::{vehicle_annunciator::AnnunciatorState as A, QuantumTravelState, VehicleMasterMode};
+    let scene = |armistice: bool, nav: bool, traveling: bool| {
+        let mut frame = Sim::new(0).frame(1);
+        frame.actor.as_mut().unwrap().state.as_mut().unwrap().location.as_mut().unwrap().armistice_zone = armistice;
+        let state = frame.vehicle.as_mut().unwrap().state.as_mut().unwrap();
+        state.power.as_mut().unwrap().powerplants = true;
+        let lights = state.annunciators.as_mut().unwrap();
+        (lights.wpn, lights.shld, lights.thr, lights.cool) = (A::MinorOn.into(), A::MajorOn.into(), A::MajorOn.into(), A::MinorOn.into());
+        state.master_mode.as_mut().unwrap().mode = if nav { VehicleMasterMode::Navigation } else { VehicleMasterMode::Scm }.into();
+        if traveling {
+            state.quantum_travel.as_mut().unwrap().state = QuantumTravelState::Traveling.into();
+        }
+        view::build(Some(&frame), None, &[], 0)
+    };
+    let names = |v: &view::View| v.ship.as_ref().unwrap().faults.as_ref().unwrap().iter().map(|f| f.name).collect::<Vec<_>>();
+    assert_eq!(names(&scene(false, false, false)), ["Armes", "Propulseurs", "Boucliers", "Refroidissement"]);
+    assert_eq!(names(&scene(true, false, false)), ["Propulseurs", "Boucliers", "Refroidissement"]);
+    assert_eq!(names(&scene(false, true, false)), ["Propulseurs", "Refroidissement"]);
+    // La chauffe reste une vraie alerte, même en voyage.
+    assert_eq!(names(&scene(false, true, true)), ["Refroidissement"]);
+    assert!(commands::answer(Info::Weapons, &scene(true, false, false)).contains("armistice"));
+
+    // Au retour en combat, on laisse quelques secondes aux armes et aux boucliers.
+    let mut watch = copilot_core::watch::Watch::default();
+    let mut at = |ms: u64, armistice, nav| { let mut v = scene(armistice, nav, false); watch.settle(&mut v, ms); names(&v) };
+    assert_eq!(at(1000, true, true), ["Propulseurs", "Refroidissement"]);
+    assert_eq!(at(5000, false, false), ["Propulseurs", "Refroidissement"]);
+    assert_eq!(at(9500, false, false), ["Armes", "Propulseurs", "Boucliers", "Refroidissement"]);
 }

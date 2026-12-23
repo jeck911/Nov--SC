@@ -20,6 +20,8 @@
       "moteurs/voix/douce.safetensors": "moteurs/voix/douce.safetensors",
       "moteurs/voix/vive.safetensors": "moteurs/voix/vive.safetensors",
       "moteurs/voix/homme.safetensors": "moteurs/voix/homme.safetensors",
+      "moteurs/voix/femme-*.safetensors": "moteurs/voix/",
+      "moteurs/voix/homme-*.safetensors": "moteurs/voix/",
       "moteurs/voix/LICENCE Pocket TTS.txt": "moteurs/voix/LICENCE Pocket TTS.txt",
       "sdk/LICENSE": "licences/sdk/LICENSE",
       "sdk/NOTICE": "licences/sdk/NOTICE",

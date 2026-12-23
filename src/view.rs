@@ -56,6 +56,8 @@ pub struct Ship {
     pub shields: Vec<f32>,
     /// En navigation et en voyage quantum, le jeu coupe les boucliers : c'est normal.
     pub shields_rest: bool,
+    /// Pourquoi le jeu coupe les armes : « armistice », « nav », ou vide. C'est normal, pas une panne.
+    pub weapons_rest: &'static str,
     /// Ils remontent : ce n'est pas un problème.
     pub shields_charging: bool,
     /// Moteurs éteints, le jeu envoie un réservoir d'hydrogène à zéro.
@@ -69,7 +71,7 @@ pub struct Ship {
     pub altitude: Option<f32>,
     pub decoys: Option<u32>,
     pub noise: Option<u32>,
-    /// Les armes du groupe actif. Le jeu ne donne ni les munitions ni les missiles restants.
+    /// Les armes du groupe actif. Le jeu dit seulement si chacune est prête : il ne donne ni les munitions ni les missiles restants.
     pub weapons: Vec<Arm>,
     pub group: String,
     /// Tir alterné : les armes tirent l'une après l'autre.
@@ -200,6 +202,7 @@ pub fn build(
 
     if let Some(s) = frame.vehicle.as_ref().and_then(|v| v.state.as_ref()) {
         view.piloting = true;
+        let armistice = view.armistice;
         let flight = s.flight.as_ref();
         let dials = flight.and_then(|f| f.instruments.as_ref());
         let quantum = s.quantum_travel.as_ref();
@@ -219,6 +222,7 @@ pub fn build(
             shields_on: s.power.as_ref().is_none_or(|p| p.shield_generators),
             shields: s.shields.as_ref().map(|x| x.faces.clone()).unwrap_or_default(),
             shields_rest: flight_mode == "NAV" || traveling,
+            weapons_rest: if armistice { "armistice" } else if flight_mode == "NAV" || traveling { "nav" } else { "" },
             shields_charging: false,
             engines_off: !engines,
             flight_mode,
@@ -233,7 +237,18 @@ pub fn build(
             group: frame.weapons.as_ref().map(|w| w.preset_name.clone()).unwrap_or_default(),
             staggered: frame.weapons.as_ref().and_then(|w| w.settings.as_ref()).map(|x| x.staggered_fire),
             mode: actor.and_then(|a| a.state.as_ref()).filter(|x| x.operator_mode.is_some()).map_or("", |x| mode(x.operator_mode())),
-            faults: s.annunciators.as_ref().filter(|_| s.power.as_ref().is_some_and(|p| p.powerplants)).map(faults),
+            faults: s.annunciators.as_ref().filter(|_| s.power.as_ref().is_some_and(|p| p.powerplants)).map(|a| {
+                let nav = flight_mode == "NAV" || traveling;
+                let mut list = faults(a);
+                // Coupés par le jeu : ce ne sont pas des pannes. La coque, la chauffe et les missiles restent surveillés.
+                list.retain(|f| match f.name {
+                    "Armes" => !armistice && !nav,
+                    "Boucliers" => !nav,
+                    "Propulseurs" => !traveling,
+                    _ => true,
+                });
+                list
+            }),
             assists_off: flight.and_then(|f| f.settings.as_ref()).filter(|_| powered).map(assists_off).unwrap_or_default(),
             doors_open: s.doors.as_ref().and_then(|d| match d.open_state() {
                 DoorOpenState::Opened => Some(true),
@@ -394,6 +409,17 @@ const ORANGE: &str = "orange";
 const YELLOW: &str = "jaune";
 const SHIELDS: [&str; 4] = ["bouclier-0", "bouclier-1", "bouclier-2", "bouclier-3"];
 
+/// Au démarrage, les voyants s'allument un instant : on attend qu'une panne dure.
+pub fn fault_alerts(faults: &[Fault]) -> Vec<Alert> {
+    [(true, RED, "panne", "En panne"), (false, YELLOW, "panne-legere", "Panne légère")]
+        .into_iter()
+        .filter_map(|(major, level, key, title)| {
+            let names: Vec<_> = faults.iter().filter(|f| f.major == major).map(|f| f.name.to_lowercase()).collect();
+            (!names.is_empty()).then(|| Alert { level, urgent: level != YELLOW, key, wait: 4000, text: format!("{title} : {}.", names.join(", ")) })
+        })
+        .collect()
+}
+
 /// Tout ce qui sort de l'ordinaire à cet instant. `Watch` décide ensuite de ce qui mérite d'être annoncé.
 fn alerts(frame: &TelemetryStreamResponse, view: &View) -> Vec<Alert> {
     let mut out = Vec::new();
@@ -429,13 +455,8 @@ fn alerts(frame: &TelemetryStreamResponse, view: &View) -> Vec<Alert> {
         if let Some(h) = ship.hull.filter(|h| *h < 0.5) {
             add(if h < 0.25 { RED } else { ORANGE }, "coque", if h < 0.25 { 0 } else { 1000 }, format!("La coque est à {}.", pct(h)));
         }
-        // Au démarrage, les voyants s'allument un instant : on attend qu'une panne dure.
-        let list = ship.faults.as_deref().unwrap_or_default();
-        for (major, level, key, title) in [(true, RED, "panne", "En panne"), (false, YELLOW, "panne-legere", "Panne légère")] {
-            let names: Vec<_> = list.iter().filter(|f| f.major == major).map(|f| f.name.to_lowercase()).collect();
-            if !names.is_empty() {
-                add(level, key, 4000, format!("{title} : {}.", names.join(", ")));
-            }
+        for alert in fault_alerts(ship.faults.as_deref().unwrap_or_default()) {
+            add(alert.level, alert.key, alert.wait, alert.text);
         }
         if ship.shields_rest || ship.shields.is_empty() {
             // Coupés par le jeu, ou vaisseau sans bouclier.

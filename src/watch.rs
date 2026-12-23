@@ -11,6 +11,8 @@ const STUCK: u64 = 6000;
 const CALM: u64 = 2000;
 /// Juste après l'allumage, le niveau affiché peut être l'ancien.
 const SETTLE: u64 = 3000;
+/// Au retour en combat ou à la sortie d'une zone d'armistice, les armes et les boucliers mettent un moment à revenir.
+const WAKE: u64 = 8000;
 
 struct Face {
     level: f32,
@@ -24,6 +26,8 @@ pub struct Watch {
     shown: HashSet<&'static str>,
     faces: Vec<Face>,
     since: u64,
+    /// Dernier instant où le jeu coupait les armes, les boucliers ou les propulseurs.
+    rested: [Option<u64>; 3],
     /// Les alertes qui viennent d'apparaître, avec leur raison, pour le journal.
     pub fresh: Vec<(Alert, &'static str)>,
 }
@@ -31,6 +35,7 @@ pub struct Watch {
 impl Watch {
     /// Retire de `view` les alertes trop récentes ou normales. `now` est en millisecondes.
     pub fn settle(&mut self, view: &mut View, now: u64) {
+        self.waking(view, now);
         let rising = self.shields(view, now);
         view.alerts.retain(|a| !a.key.strip_prefix("bouclier-").and_then(|n| n.parse::<usize>().ok()).is_some_and(|i| rising.get(i) == Some(&true)));
 
@@ -53,6 +58,37 @@ impl Watch {
                 self.fresh.push((a.clone(), why));
             }
         }
+    }
+
+    /// Juste après une coupure normale, une panne de ces systèmes n'en est pas encore une.
+    fn waking(&mut self, view: &mut View, now: u64) {
+        let Some(ship) = view.ship.as_mut() else {
+            self.rested = [None; 3];
+            return;
+        };
+        let resting = [!ship.weapons_rest.is_empty(), ship.shields_rest, ship.traveling];
+        for (last, rest) in self.rested.iter_mut().zip(resting) {
+            if rest {
+                *last = Some(now);
+            }
+        }
+        let waking = |i: usize| self.rested[i].is_some_and(|t| now.saturating_sub(t) < WAKE);
+        let normal = |name: &str| match name {
+            "Armes" => waking(0),
+            "Boucliers" => waking(1),
+            "Propulseurs" => waking(2),
+            _ => false,
+        };
+        let Some(faults) = ship.faults.as_mut().filter(|f| f.iter().any(|f| normal(f.name))) else { return };
+        faults.retain(|f| !normal(f.name));
+        let left = crate::view::fault_alerts(faults);
+        view.alerts.retain_mut(|a| match left.iter().find(|x| x.key == a.key) {
+            Some(new) => {
+                a.text = new.text.clone();
+                true
+            }
+            None => !a.key.starts_with("panne"),
+        });
     }
 
     /// Pour chaque face, vrai si elle se recharge.

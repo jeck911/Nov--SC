@@ -2,6 +2,7 @@
 
 pub mod actions;
 pub mod commands;
+pub mod lingo;
 pub mod sim;
 pub mod view;
 pub mod watch;
