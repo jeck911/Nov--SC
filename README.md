@@ -2,6 +2,8 @@
 
 Copilote vocal gratuit et non officiel, compatible avec Star Citizen (Alpha 5.0). Trix affiche l'état de ton vaisseau, discute avec toi en français et exécute les actions que tu lui demandes.
 
+**Légère :** Trix est écrite en Rust et prend peu de ressources. Sa voix et son IA ne se servent pas de la carte graphique, qui reste pour le jeu. Seule la discussion avec l'IA, facultative et éteinte au départ, demande plus de mémoire.
+
 > This project is unofficial and independent. It is neither endorsed nor supported by Roberts Space Industries or Cloud Imperium Games.
 
 ## Installer
